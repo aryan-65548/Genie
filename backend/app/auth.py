@@ -39,15 +39,27 @@ def verify_password(password: str, encoded: str) -> bool:
 
 def create_token(user: User, audience: str = "mcp") -> str:
     settings = get_settings()
-    ttl = settings.access_token_ttl_seconds if audience == "web" else settings.refresh_token_ttl_seconds if audience == "refresh" else settings.jwt_ttl_seconds
+    ttl = (
+        settings.access_token_ttl_seconds
+        if audience == "web"
+        else settings.refresh_token_ttl_seconds
+        if audience == "refresh"
+        else settings.jwt_ttl_seconds
+    )
     header = _b64(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
-    payload = _b64(json.dumps({
-        "sub": user.id,
-        "aud": audience,
-        "ver": user.token_version,
-        "iat": int(time.time()),
-        "exp": int(time.time()) + ttl,
-    }, separators=(",", ":")).encode())
+    payload = _b64(
+        json.dumps(
+            {
+                "sub": user.id,
+                "aud": audience,
+                "ver": user.token_version,
+                "jti": secrets.token_urlsafe(12),
+                "iat": int(time.time()),
+                "exp": int(time.time()) + ttl,
+            },
+            separators=(",", ":"),
+        ).encode()
+    )
     signing_input = "{}.{}".format(header, payload)
     signature = hmac.new(settings.jwt_secret.encode(), signing_input.encode(), hashlib.sha256).digest()
     return "{}.{}.{}".format(header, payload, _b64(signature))

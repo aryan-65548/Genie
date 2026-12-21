@@ -2,7 +2,6 @@ from typing import List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-
 DIETS = {"veg", "jain", "eggetarian", "nonveg"}
 
 
@@ -110,4 +109,3 @@ class PreviewOut(BaseModel):
     expires_at: str
     total: int
     items: List[CartItemOut]
-

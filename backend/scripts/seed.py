@@ -87,7 +87,9 @@ def _hours(row: dict[str, Any], side: str, default: str) -> str:
 
 
 def load_dataset(data_dir: Path) -> tuple[list[dict], list[dict]]:
-    restaurant_file = next((data_dir / name for name in ("restaurants.json", "restaurants.csv") if (data_dir / name).exists()), None)
+    restaurant_file = next(
+        (data_dir / name for name in ("restaurants.json", "restaurants.csv") if (data_dir / name).exists()), None
+    )
     dish_file = next((data_dir / name for name in ("dishes.json", "dishes.csv") if (data_dir / name).exists()), None)
     if not restaurant_file or not dish_file:
         raise FileNotFoundError("Expected restaurants.json/csv and dishes.json/csv in {}".format(data_dir))
@@ -101,14 +103,22 @@ def seed(data_dir: Path) -> tuple[int, int]:
         restaurant_id = _pick(row, "id", "restaurant_id")
         if restaurant_id is None:
             raise ValueError("Restaurant row is missing id/restaurant_id")
-        restaurants.append(Restaurant(
-            id=_text(restaurant_id), name=_text(_pick(row, "name", "restaurant_name"), "Unknown restaurant"),
-            city=_text(_pick(row, "city"), "Bengaluru"), cuisine=_text(_pick(row, "cuisine", "cuisines")),
-            description=_text(_pick(row, "description")), lat=_float(_coordinate(row, "lat"), None),
-            lng=_float(_coordinate(row, "lng"), None), rating=_float(_pick(row, "rating")),
-            opens=_hours(row, "open", "00:00"), closes=_hours(row, "close", "23:59"),
-            is_open=_bool(_pick(row, "is_open", "open"), True), price_band=_text(_pick(row, "price_band")),
-        ))
+        restaurants.append(
+            Restaurant(
+                id=_text(restaurant_id),
+                name=_text(_pick(row, "name", "restaurant_name"), "Unknown restaurant"),
+                city=_text(_pick(row, "city"), "Bengaluru"),
+                cuisine=_text(_pick(row, "cuisine", "cuisines")),
+                description=_text(_pick(row, "description")),
+                lat=_float(_coordinate(row, "lat"), None),
+                lng=_float(_coordinate(row, "lng"), None),
+                rating=_float(_pick(row, "rating")),
+                opens=_hours(row, "open", "00:00"),
+                closes=_hours(row, "close", "23:59"),
+                is_open=_bool(_pick(row, "is_open", "open"), True),
+                price_band=_text(_pick(row, "price_band")),
+            )
+        )
     restaurant_ids = {restaurant.id for restaurant in restaurants}
     dishes = []
     for row in dish_rows:
@@ -121,15 +131,20 @@ def seed(data_dir: Path) -> tuple[int, int]:
         veg_type = _text(_pick(row, "veg_type", "dietary_type", "type"), "veg").lower()
         if veg_type in {"non-veg", "non vegetarian", "non_veg"}:
             veg_type = "nonveg"
-        dishes.append(Dish(
-            id=_text(dish_id), restaurant_id=_text(restaurant_id),
-            name=_text(_pick(row, "name", "dish_name"), "Unnamed dish"), veg_type=veg_type,
-            jain_friendly=_bool(_pick(row, "jain_friendly", "jain")),
-            spice_level=max(0, min(5, _int(_pick(row, "spice_level")))),
-            allergens_json=_list_json(_pick(row, "allergens")), price=max(0, _int(_pick(row, "price", "price_inr"))),
-            prep_minutes=max(1, _int(_pick(row, "prep_minutes", "preparation_time", "prep_time"), 20)),
-            rating=_float(_pick(row, "rating")),
-        ))
+        dishes.append(
+            Dish(
+                id=_text(dish_id),
+                restaurant_id=_text(restaurant_id),
+                name=_text(_pick(row, "name", "dish_name"), "Unnamed dish"),
+                veg_type=veg_type,
+                jain_friendly=_bool(_pick(row, "jain_friendly", "jain")),
+                spice_level=max(0, min(5, _int(_pick(row, "spice_level")))),
+                allergens_json=_list_json(_pick(row, "allergens")),
+                price=max(0, _int(_pick(row, "price", "price_inr"))),
+                prep_minutes=max(1, _int(_pick(row, "prep_minutes", "preparation_time", "prep_time"), 20)),
+                rating=_float(_pick(row, "rating")),
+            )
+        )
     Base.metadata.create_all(bind=engine)
     with SessionLocal.begin() as db:
         # Merge by dataset id so rerunning a seed updates records without deleting users' orders.
@@ -145,4 +160,3 @@ if __name__ == "__main__":
     configured = Path(get_settings().data_dir)
     count_restaurants, count_dishes = seed(configured)
     print("Seeded {} restaurants and {} dishes from {}".format(count_restaurants, count_dishes, configured))
-
