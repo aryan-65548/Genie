@@ -101,6 +101,7 @@ def client() -> Iterator[TestClient]:
         )
 
     app = create_app()
+    app.state.session_factory = session_factory
 
     def override_db() -> Iterator:
         db = session_factory()
