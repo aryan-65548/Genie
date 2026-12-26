@@ -1,47 +1,64 @@
 import json
 import secrets
-import threading
-import time
-from collections import defaultdict, deque
-from typing import Deque, Dict, Optional
+from collections.abc import AsyncIterator
+from typing import Optional
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response
-from sqlalchemy import func, select
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth import create_token, decode_token, get_current_user, hash_password, new_user_id, verify_password
+from app.agent.genie import is_answering, open_conversation, respond
+from app.agent.llm import LLM, get_llm
+from app.auth import (
+    NO_USER_HASH,
+    UNUSABLE_HASH,
+    create_token,
+    decode_token,
+    get_current_user,
+    hash_password,
+    new_user_id,
+    verify_password,
+)
 from app.config import get_settings
 from app.db import get_db
 from app.domain import (
     add_cart_item,
     cancel_user_order,
     cart_snapshot,
-    dish_block_reason,
-    eta_minutes,
     json_list,
+    menu_for_user,
+    order_cards,
     place_confirmed_order,
     preview_cart_order,
-    restaurant_is_accepting,
-    update_order_status,
+    search_restaurant_cards,
+    set_default_location,
 )
-from app.models import Confirmation, Dish, Order, Profile, Restaurant, User
+from app.models import ChatTurn, Confirmation, Conversation, Order, Profile, User
+from app.payments import complete_payment, payments_enabled, recover_payments, start_payment
+from app.rate_limit import (
+    chat_daily_limiter,
+    chat_limiter,
+    client_ip,
+    eval_token_limiter,
+    login_account_limiter,
+    login_limiter,
+    signup_limiter,
+)
 from app.schemas import (
     AddCartInput,
+    ChatInput,
     LoginInput,
     PlaceOrderInput,
     PreviewOrderInput,
     ProfileInput,
     ProfileUpdate,
     SignupInput,
+    VerifyPaymentInput,
 )
 
 router = APIRouter()
-
-_EVAL_RATE_WINDOW_SECONDS = 60
-_EVAL_RATE_LIMIT = 120
-_eval_requests: Dict[str, Deque[float]] = defaultdict(deque)
-_eval_requests_lock = threading.Lock()
 
 
 def _profile_out(profile: Profile) -> dict:
@@ -56,8 +73,8 @@ def _profile_out(profile: Profile) -> dict:
     }
 
 
-def _create_user(db: Session, email: str, password: str, data: ProfileInput, is_eval: bool = False) -> User:
-    user = User(id=new_user_id(), email=email.lower().strip(), password_hash=hash_password(password), is_eval=is_eval)
+def _create_user(db: Session, email: str, password_hash: str, data: ProfileInput, is_eval: bool = False) -> User:
+    user = User(id=new_user_id(), email=email, password_hash=password_hash, is_eval=is_eval)
     profile = Profile(
         user_id=user.id,
         city=data.city.strip(),
@@ -68,16 +85,8 @@ def _create_user(db: Session, email: str, password: str, data: ProfileInput, is_
         lat=data.lat,
         lng=data.lng,
     )
-    # Eval users have no address field. Use a deterministic city-centre approximation from seeded venues.
-    if is_eval and profile.lat is None and profile.lng is None:
-        coordinates = db.execute(
-            select(func.avg(Restaurant.lat), func.avg(Restaurant.lng)).where(
-                func.lower(Restaurant.city) == data.city.lower().strip(),
-                Restaurant.lat.is_not(None),
-                Restaurant.lng.is_not(None),
-            )
-        ).one()
-        profile.lat, profile.lng = coordinates[0], coordinates[1]
+    if profile.lat is None or profile.lng is None:
+        set_default_location(db, profile)
     db.add_all([user, profile])
     return user
 
@@ -95,25 +104,35 @@ def _set_refresh_cookie(response: Response, user: User) -> None:
     )
 
 
+def _signed_in(response: Response, user: User) -> dict:
+    _set_refresh_cookie(response, user)
+    return {"token": create_token(user, "web"), "profile": _profile_out(user.profile)}
+
+
 @router.post("/auth/signup", status_code=201)
-def signup(payload: SignupInput, response: Response, db: Session = Depends(get_db)) -> dict:
-    user = _create_user(db, payload.email, payload.password, payload)
+def signup(payload: SignupInput, request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
+    signup_limiter.hit(client_ip(request))
+    user = _create_user(db, payload.email.lower(), hash_password(payload.password), payload)
     try:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(409, detail="Email already registered") from exc
-    _set_refresh_cookie(response, user)
-    return {"token": create_token(user, "web"), "profile": _profile_out(user.profile)}
+    return _signed_in(response, user)
 
 
 @router.post("/auth/login")
-def login(payload: LoginInput, response: Response, db: Session = Depends(get_db)) -> dict:
-    user = db.scalar(select(User).where(User.email == payload.email.lower().strip()))
-    if not user or not verify_password(payload.password, user.password_hash):
+def login(payload: LoginInput, request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
+    email = payload.email.lower().strip()
+    attempt_key = "{}|{}".format(client_ip(request), email)
+    login_limiter.hit(attempt_key)
+    login_account_limiter.hit(email)
+    user = db.scalar(select(User).where(User.email == email))
+    correct = verify_password(payload.password, user.password_hash if user else NO_USER_HASH)
+    if not user or not correct:
         raise HTTPException(401, detail="Invalid email or password")
-    _set_refresh_cookie(response, user)
-    return {"token": create_token(user, "web"), "profile": _profile_out(user.profile)}
+    login_limiter.reset(attempt_key)
+    return _signed_in(response, user)
 
 
 @router.post("/auth/refresh")
@@ -149,16 +168,15 @@ def update_profile(
     payload: ProfileUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> dict:
     patch = payload.model_dump(exclude_unset=True, exclude_none=True)
+    moved = any(key in patch and patch[key] != getattr(user.profile, key) for key in ("city", "address_line"))
     for key, value in patch.items():
-        if key == "diet" and value is not None:
-            value = value.lower().strip()
-            if value not in {"veg", "jain", "eggetarian", "nonveg"}:
-                raise HTTPException(422, detail="Unsupported diet")
-        if key == "allergens" and value is not None:
-            value = sorted({item.strip().lower() for item in value if item.strip()})
+        if key == "allergens":
             key = "allergens_json"
             value = json.dumps(value)
         setattr(user.profile, key, value)
+    if moved and not {"lat", "lng"} <= patch.keys():
+        # The old coordinates belong to the old address.
+        set_default_location(db, user.profile)
     db.query(Confirmation).filter(Confirmation.user_id == user.id, Confirmation.used_at.is_(None)).delete()
     db.commit()
     db.refresh(user.profile)
@@ -167,31 +185,14 @@ def update_profile(
 
 @router.post("/api/eval/token")
 def eval_token(payload: ProfileInput, request: Request, db: Session = Depends(get_db)) -> dict:
-    ip_address = request.client.host if request.client else "unknown"
-    now = time.monotonic()
-    with _eval_requests_lock:
-        if len(_eval_requests) > 1000:
-            for key, stale_bucket in list(_eval_requests.items()):
-                while stale_bucket and now - stale_bucket[0] >= _EVAL_RATE_WINDOW_SECONDS:
-                    stale_bucket.popleft()
-                if not stale_bucket:
-                    _eval_requests.pop(key, None)
-        bucket = _eval_requests[ip_address]
-        while bucket and now - bucket[0] >= _EVAL_RATE_WINDOW_SECONDS:
-            bucket.popleft()
-        if len(bucket) >= _EVAL_RATE_LIMIT:
-            raise HTTPException(
-                429,
-                detail={
-                    "code": "RATE_LIMITED",
-                    "message": "Too many eval tokens requested from this IP. Try again shortly.",
-                },
-                headers={"Retry-After": str(_EVAL_RATE_WINDOW_SECONDS)},
-            )
-        bucket.append(now)
+    eval_token_limiter.hit(client_ip(request))
     # Unique synthetic identity ensures each call returns an independent test user.
     user = _create_user(
-        db, "eval-{}@twiggy.invalid".format(secrets.token_hex(12)), secrets.token_urlsafe(24), payload, True
+        db,
+        "eval-{}@twiggy.invalid".format(secrets.token_hex(12)),
+        UNUSABLE_HASH,
+        payload,
+        True,
     )
     db.commit()
     return {"token": create_token(user, "mcp")}
@@ -199,8 +200,8 @@ def eval_token(payload: ProfileInput, request: Request, db: Session = Depends(ge
 
 @router.get("/api/restaurants")
 def search_restaurants(
-    q: Optional[str] = None,
-    cuisine: Optional[str] = None,
+    q: Optional[str] = Query(default=None, max_length=120),
+    cuisine: Optional[str] = Query(default=None, max_length=80),
     veg: Optional[bool] = None,
     max_price: Optional[int] = Query(default=None, ge=0),
     min_rating: Optional[float] = Query(default=None, ge=0, le=5),
@@ -208,87 +209,21 @@ def search_restaurants(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> list[dict]:
-    statement = select(Restaurant).where(func.lower(Restaurant.city) == user.profile.city.lower())
-    if q:
-        statement = statement.where(func.lower(Restaurant.name).contains(q.lower()))
-    if cuisine:
-        statement = statement.where(func.lower(Restaurant.cuisine).contains(cuisine.lower()))
-    if min_rating is not None:
-        statement = statement.where(Restaurant.rating >= min_rating)
-    result = []
-    for restaurant in db.scalars(statement.order_by(Restaurant.rating.desc())).all():
-        dishes = db.scalars(select(Dish).where(Dish.restaurant_id == restaurant.id)).all()
-        eligible = [dish for dish in dishes if dish_block_reason(dish, user.profile) is None]
-        if veg is True:
-            eligible = [dish for dish in eligible if dish.veg_type.lower() == "veg"]
-        if veg is False:
-            eligible = [dish for dish in eligible if dish.veg_type.lower() != "veg"]
-        if max_price is not None:
-            eligible = [dish for dish in eligible if dish.price <= max_price]
-        if not eligible:
-            continue
-        quickest_dish = min(eligible, key=lambda dish: dish.prep_minutes)
-        eta = eta_minutes(restaurant, [quickest_dish], user.profile)
-        if max_eta is not None and eta > max_eta:
-            continue
-        result.append(
-            {
-                "id": restaurant.id,
-                "name": restaurant.name,
-                "city": restaurant.city,
-                "cuisine": restaurant.cuisine,
-                "rating": restaurant.rating,
-                "is_open": restaurant_is_accepting(restaurant),
-                "eta_minutes": eta,
-                "matching_dishes": [
-                    {
-                        "id": d.id,
-                        "name": d.name,
-                        "veg_type": d.veg_type,
-                        "price": d.price,
-                        "rating": d.rating,
-                        "spice_level": d.spice_level,
-                    }
-                    for d in eligible[:10]
-                ],
-            }
-        )
-    return result
+    return search_restaurant_cards(
+        db,
+        user,
+        query=q,
+        cuisine=cuisine,
+        veg=veg,
+        max_price=max_price,
+        min_rating=min_rating,
+        max_eta=max_eta,
+    )
 
 
 @router.get("/api/restaurants/{restaurant_id}/menu")
 def get_menu(restaurant_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> dict:
-    restaurant = db.get(Restaurant, restaurant_id)
-    if not restaurant:
-        raise HTTPException(404, detail="Restaurant not found")
-    dishes = db.scalars(select(Dish).where(Dish.restaurant_id == restaurant_id).order_by(Dish.name)).all()
-    return {
-        "restaurant": {
-            "id": restaurant.id,
-            "name": restaurant.name,
-            "city": restaurant.city,
-            "cuisine": restaurant.cuisine,
-            "rating": restaurant.rating,
-            "is_open": restaurant_is_accepting(restaurant),
-        },
-        "dishes": [
-            {
-                "id": d.id,
-                "restaurant_id": d.restaurant_id,
-                "name": d.name,
-                "veg_type": d.veg_type,
-                "jain_friendly": d.jain_friendly,
-                "spice_level": d.spice_level,
-                "allergens": json_list(d.allergens_json),
-                "price": d.price,
-                "prep_minutes": d.prep_minutes,
-                "rating": d.rating,
-                "allowed": dish_block_reason(d, user.profile) is None,
-                "blocked_reason": dish_block_reason(d, user.profile),
-            }
-            for d in dishes
-        ],
-    }
+    return menu_for_user(db, user, restaurant_id)
 
 
 @router.get("/api/cart")
@@ -300,7 +235,9 @@ def view_cart(db: Session = Depends(get_db), user: User = Depends(get_current_us
 
 @router.post("/api/cart/items")
 def add_to_cart(payload: AddCartInput, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> dict:
-    return add_cart_item(db, user, payload.dish_id, payload.qty, payload.replace_cart)
+    return add_cart_item(
+        db, user, payload.dish_id, payload.qty, payload.replace_cart, payload.exclude_allergens, payload.max_total
+    )
 
 
 @router.post("/api/orders/preview")
@@ -321,18 +258,8 @@ def place_order(
 
 @router.get("/api/orders")
 def list_orders(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> list[dict]:
-    orders = db.scalars(select(Order).where(Order.user_id == user.id).order_by(Order.placed_at.desc())).all()
-    result = []
-    for order in orders:
-        update_order_status(order)
-        result.append(
-            {
-                "id": order.id,
-                "status": order.status,
-                "total": order.total,
-                "placed_at": order.placed_at.isoformat() + "Z",
-            }
-        )
+    orders = db.scalars(select(Order).where(Order.user_id == user.id).order_by(Order.placed_at.desc()).limit(50))
+    result = order_cards(db, orders.all())
     db.commit()
     return result
 
@@ -342,22 +269,111 @@ def track_order(order_id: str, db: Session = Depends(get_db), user: User = Depen
     order = db.scalar(select(Order).where(Order.id == order_id, Order.user_id == user.id))
     if not order:
         raise HTTPException(404, detail="Order not found")
-    status = update_order_status(order)
+    result = order_cards(db, [order])[0]
     db.commit()
-    return {
-        "id": order.id,
-        "status": status,
-        "total": order.total,
-        "timeline": [
-            {"status": "PLACED", "at": order.placed_at.isoformat() + "Z"},
-            {"status": "ACCEPTED", "at": order.accept_at.isoformat() + "Z"},
-            {"status": "PREPARING", "at": order.prepare_at.isoformat() + "Z"},
-            {"status": "OUT_FOR_DELIVERY", "at": order.dispatch_at.isoformat() + "Z"},
-            {"status": "DELIVERED", "at": order.deliver_at.isoformat() + "Z"},
-        ],
-    }
+    return result
 
 
 @router.post("/api/orders/{order_id}/cancel")
 def cancel_order(order_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> dict:
     return cancel_user_order(db, user, order_id)
+
+
+@router.get("/api/payments/config")
+def payment_config(user: User = Depends(get_current_user)) -> dict:
+    return {"enabled": payments_enabled()}
+
+
+@router.post("/api/payments", status_code=201)
+def pay_for_cart(
+    payload: PlaceOrderInput, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+) -> dict:
+    """Start paying for a previewed cart. Returns what Razorpay Checkout needs."""
+    return start_payment(db, user, payload.confirmation_id)
+
+
+# Declared before the route with a payment id, which would otherwise match it.
+@router.post("/api/payments/recover")
+def recover(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> dict:
+    """Place orders for payments that succeeded after the browser lost touch, and retry failed refunds."""
+    return {"order_ids": recover_payments(db, user)}
+
+
+@router.post("/api/payments/{payment_id}/verify")
+def verify_payment(
+    payment_id: str,
+    payload: VerifyPaymentInput,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict:
+    return {"order_id": complete_payment(db, user, payment_id, payload.gateway_payment_id, payload.signature)}
+
+
+@router.post("/api/chat")
+def chat(
+    payload: ChatInput,
+    user: User = Depends(get_current_user),
+    llm: LLM = Depends(get_llm),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """Stream Genie's answer as server-sent events, one JSON object per event."""
+    chat_limiter.hit(user.id)
+    chat_daily_limiter.hit(user.id)
+    conversation_id = open_conversation(db, user.id, payload.conversation_id, payload.new_chat)
+    if not conversation_id:
+        raise HTTPException(404, detail="Chat not found")
+    user_id = user.id
+    db.commit()
+
+    async def events() -> AsyncIterator[str]:
+        async for event in respond(user_id, payload.message, llm, conversation_id):
+            yield "data: {}\n\n".format(json.dumps(event, ensure_ascii=False))
+
+    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "X-Conversation-Id": conversation_id}
+    return StreamingResponse(events(), media_type="text/event-stream", headers=headers)
+
+
+@router.get("/api/chats")
+def list_chats(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> list[dict]:
+    """Saved chats, latest first. One whose first message was never answered has no title and is left out."""
+    chats = db.scalars(
+        select(Conversation)
+        .where(Conversation.user_id == user.id, Conversation.title != "")
+        .order_by(Conversation.updated_at.desc())
+        .limit(100)
+    )
+    return [{"id": chat.id, "title": chat.title, "updated_at": chat.updated_at.isoformat() + "Z"} for chat in chats]
+
+
+def _own_chat(db: Session, user: User, chat_id: str) -> Conversation:
+    conversation = db.scalar(select(Conversation).where(Conversation.id == chat_id, Conversation.user_id == user.id))
+    if not conversation:
+        raise HTTPException(404, detail="Chat not found")
+    return conversation
+
+
+@router.get("/api/chats/{chat_id}")
+def get_chat(chat_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> dict:
+    conversation = _own_chat(db, user, chat_id)
+    turns = db.scalars(
+        select(ChatTurn).where(ChatTurn.conversation_id == chat_id).order_by(ChatTurn.id.desc()).limit(200)
+    ).all()
+    return {
+        "id": conversation.id,
+        "title": conversation.title,
+        "turns": [
+            {"user": turn.user_text, "genie": turn.reply, "at": turn.created_at.isoformat() + "Z"}
+            for turn in reversed(turns)
+        ],
+    }
+
+
+@router.delete("/api/chats/{chat_id}", status_code=204)
+def delete_chat(chat_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> None:
+    """Forget a chat, its limits, and any approval it was waiting for. The cart and orders are kept."""
+    conversation = _own_chat(db, user, chat_id)
+    if is_answering(user.id):
+        raise HTTPException(409, detail={"code": "BUSY", "message": "Genie is still answering. Try again in a moment."})
+    db.query(ChatTurn).filter(ChatTurn.conversation_id == chat_id).delete()
+    db.delete(conversation)
+    db.commit()
