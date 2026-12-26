@@ -1,22 +1,24 @@
 services:
   - type: web
-    name: twiggy-genie-api
-    runtime: python
-    rootDir: backend
-    buildCommand: python -m pip install .
-    preDeployCommand: alembic upgrade head && python -m scripts.seed
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    name: twiggy-genie
+    runtime: docker
+    plan: free
+    # Migrations and seeding run when the container starts, because the free plan has no pre-deploy step.
     healthCheckPath: /health
     envVars:
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET
         generateValue: true
-      - key: DATA_DIR
-        value: data
-      - key: ENFORCE_OPEN_HOURS
-        value: "false"
+      - key: GROQ_API_KEY
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
       - key: SIM_SPEED
         value: "1"
       - key: COOKIE_SECURE
         value: "true"
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
