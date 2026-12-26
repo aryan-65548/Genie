@@ -313,6 +313,12 @@ html { scroll-padding: 7rem 0; }
 .composer { padding: 0.8rem 2rem 1.3rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
 .composer-row { display: flex; gap: 0.6rem; }
 .composer-row input { flex: 1; min-width: 0; min-height: 52px; padding: 0 1.2rem; background: var(--paper); border: 1.5px solid #8ba08f; border-radius: 99px; }
+.order-card { display: grid; gap: 0.6rem; width: min(100%, 27rem); padding: 0.9rem 1.1rem; border-radius: 16px; background: var(--leaf); color: #fff; text-decoration: none; }
+.order-card strong { display: block; font-family: 'Baloo 2', sans-serif; font-size: 1.25rem; line-height: 1.2; }
+.order-card u { text-underline-offset: 3px; }
+.order-steps { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.order-steps i { height: 7px; border-radius: 4px; background: #3f8059; transition: background 0.4s; }
+.order-steps .reached { background: var(--marigold); }
 
 /* Cart */
 .slip-side { overflow-y: auto; padding: 2.4rem 2rem 1.5rem 0; display: flex; flex-direction: column; gap: 1.2rem; }

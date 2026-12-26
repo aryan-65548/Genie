@@ -52,6 +52,6 @@ erDiagram
 - **A confirmation is single use** and tied to one cart version and total. Changing the cart makes it invalid.
 - **If online payment is turned on, it is never taken on the browser's word.** The server sets the amount from a copy of the confirmed cart, checks Razorpay's signature, and asks Razorpay whether the money was captured.
 - **Assistants connect with a sign-in page, not a copied key.** The user approves each app on our own page, which shows where it will send them back. Codes and refresh tokens work once and are stored only as hashes. Every MCP request checks that the connection still exists, so disconnecting takes effect at once.
-- **Order progress has no background worker.** The step times are saved with the order and compared with the clock when it is read.
+- **Order progress has no background worker.** The step times are saved with the order and compared with the clock when it is read. While an order is on screen, one open connection pushes each new step to the browser.
 - **Slow calls don't block others.** Database work runs in threads, and connections are given back before waiting for Razorpay.
 - **One instance.** Rate limits and the one-answer-at-a-time rule are in memory. Scaling out means moving both to a shared store first.

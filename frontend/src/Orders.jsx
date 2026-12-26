@@ -3,7 +3,7 @@ import { api } from './api.js'
 import Food from './Food.jsx'
 import { day, FINISHED, rupees, STEPS, time } from './format.js'
 import Plate from './Plate.jsx'
-import { usePolling } from './usePolling.js'
+import { useOrderUpdates } from './useOrderUpdates.js'
 
 const PAYMENT = {
   ON_DELIVERY: 'Pay on delivery',
@@ -120,7 +120,16 @@ export function OrderPage({ id, onOrder }) {
   useEffect(() => {
     load()
   }, [load])
-  usePolling(load, 4000, live)
+  const push = useCallback(
+    (fresh) => {
+      latest.current++ // Newer than any request still on its way.
+      setOrder(fresh)
+      setError('')
+      onOrder(fresh)
+    },
+    [onOrder],
+  )
+  useOrderUpdates(id, live, push)
 
   const cancel = async () => {
     setBusy(true)

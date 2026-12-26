@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { api, chat } from './api.js'
 import Browse, { NO_FILTERS } from './Browse.jsx'
 import CartPage, { CartSlip } from './Cart.jsx'
-import { FINISHED, STEPS, rupees } from './format.js'
+import { FINISHED, rupees } from './format.js'
 import { Header, Tabs } from './Header.jsx'
 import History from './History.jsx'
 import Messages from './Messages.jsx'
@@ -11,7 +11,7 @@ import ProfileFields, { NameField } from './ProfileFields.jsx'
 import Connect from './Connect.jsx'
 import Question from './Question.jsx'
 import Restaurant from './Restaurant.jsx'
-import { usePolling } from './usePolling.js'
+import { useOrderUpdates } from './useOrderUpdates.js'
 import { clearCache } from './useResource.js'
 
 function ProfileDialog({ profile, onSaved, onClose }) {
@@ -165,8 +165,7 @@ export default function Home({ profile, onProfile, onSignOut }) {
   // Keep the order status beside the chat current until the order is finished.
   const orderId = order?.id
   const tracking = order && !FINISHED.includes(order.status)
-  const reloadOrder = useCallback(() => loadOrder(orderId).catch(() => {}), [loadOrder, orderId])
-  usePolling(reloadOrder, 5000, Boolean(tracking) && ['chat', 'home'].includes(route.page))
+  useOrderUpdates(orderId, Boolean(tracking) && ['chat', 'home'].includes(route.page), refreshOrder)
 
   useEffect(() => {
     if (!happy) return
@@ -335,6 +334,7 @@ export default function Home({ profile, onProfile, onSignOut }) {
               loaded={loaded}
               mood={busy ? 'thinking' : happy ? 'happy' : 'idle'}
               approval={busy ? null : approval}
+              order={order}
               onSay={say}
               onChange={() => {
                 setApproval(null)
@@ -365,12 +365,6 @@ export default function Home({ profile, onProfile, onSignOut }) {
             </form>
           </div>
           <aside className="slip-side">
-            {order && (
-              <a className="order-link" href={`#/orders/${order.id}`}>
-                <strong>{STEPS[order.status]}</strong>
-                <span>Track your order</span>
-              </a>
-            )}
             <CartSlip cart={cart} busy={busy} onQuantity={setQuantity} />
           </aside>
         </main>

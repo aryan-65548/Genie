@@ -31,7 +31,7 @@ async function toError(response) {
 
 const TIMEOUT_MS = 60_000
 
-async function send(path, method, body) {
+async function send(path, method, body, signal = AbortSignal.timeout(TIMEOUT_MS)) {
   try {
     return await fetch(path, {
       method,
@@ -40,8 +40,7 @@ async function send(path, method, body) {
         ...(token && { Authorization: `Bearer ${token}` }),
       },
       body: body && JSON.stringify(body),
-      // A chat answer streams for as long as it needs; everything else should be quick.
-      signal: path === '/api/chat' ? undefined : AbortSignal.timeout(TIMEOUT_MS),
+      signal,
     })
   } catch {
     throw new ApiError("Can't reach Genie. Check your connection and try again.", 0)
@@ -61,10 +60,10 @@ export function refresh() {
   return refreshing
 }
 
-async function request(path, method = 'GET', body) {
-  let response = await send(path, method, body)
+async function request(path, method = 'GET', body, signal) {
+  let response = await send(path, method, body, signal)
   if (response.status === 401 && token) {
-    if (await refresh()) response = await send(path, method, body)
+    if (await refresh()) response = await send(path, method, body, signal)
     else {
       token = null
       onSignedOut()
@@ -85,11 +84,8 @@ export async function api(path, method, body) {
   }
 }
 
-/** Send a chat message and call onEvent for each server-sent event. Without a chat id it starts a new chat. */
-export async function chat(message, chatId, onChat, onEvent) {
-  const body = chatId ? { message, conversation_id: chatId } : { message, new_chat: true }
-  const response = await request('/api/chat', 'POST', body)
-  onChat(response.headers.get('X-Conversation-Id'))
+/** Call onEvent for each server-sent event until the server closes the stream. */
+async function readEvents(response, onEvent) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
   for (;;) {
@@ -105,4 +101,20 @@ export async function chat(message, chatId, onChat, onEvent) {
     buffer = events.pop()
     for (const event of events) if (event.startsWith('data: ')) onEvent(JSON.parse(event.slice(6)))
   }
+}
+
+// A stream lasts as long as it needs, so it is only stopped by its own signal, never by the time limit.
+const noLimit = () => new AbortController().signal
+
+/** The server pushes the order at every new step, and closes the stream when the order is finished. */
+export async function watchOrder(id, signal, onOrder) {
+  await readEvents(await request(`/api/orders/${id}/events`, 'GET', undefined, signal), onOrder)
+}
+
+/** Send a chat message and call onEvent for each server-sent event. Without a chat id it starts a new chat. */
+export async function chat(message, chatId, onChat, onEvent) {
+  const body = chatId ? { message, conversation_id: chatId } : { message, new_chat: true }
+  const response = await request('/api/chat', 'POST', body, noLimit())
+  onChat(response.headers.get('X-Conversation-Id'))
+  await readEvents(response, onEvent)
 }

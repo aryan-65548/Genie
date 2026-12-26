@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { api } from './api.js'
 import Feast from './Feast.jsx'
+import { FINISHED, STEPS, time } from './format.js'
 import { allergenName } from './ProfileFields.jsx'
 
 const STARTERS = [
@@ -127,12 +128,33 @@ function Welcome({ mood, onSay }) {
 
 const YES = { order: 'Yes, pay on delivery', large_order: "Yes, I'm sure", cancel: 'Yes, cancel it' }
 
-export default function Messages({ messages, loaded, mood, approval, onSay, onChange }) {
+/** The current order, updated by the server at every step. */
+function OrderCard({ order }) {
+  const arrival = order.timeline.at(-1)
+  return (
+    <a className="order-card" href={`#/orders/${order.id}`}>
+      <span role="status">
+        <strong>{STEPS[order.status]}</strong> {order.restaurant}
+        {!FINISHED.includes(order.status) && `, arriving around ${time(arrival.at)}`}
+      </span>
+      {order.status !== 'CANCELLED' && (
+        <span className="order-steps" aria-hidden="true">
+          {order.timeline.map((step) => (
+            <i key={step.status} className={step.reached ? 'reached' : ''} />
+          ))}
+        </span>
+      )}
+      <u>Track your order</u>
+    </a>
+  )
+}
+
+export default function Messages({ messages, loaded, mood, approval, order, onSay, onChange }) {
   const box = useRef(null)
   const pinned = useRef(true)
   useEffect(() => {
     if (pinned.current) box.current.scrollTop = box.current.scrollHeight
-  }, [messages, approval])
+  }, [messages, approval, order])
 
   return (
     <div
@@ -168,6 +190,7 @@ export default function Messages({ messages, loaded, mood, approval, onSay, onCh
             </div>
           ),
         )}
+        {order && <OrderCard order={order} />}
       </div>
     </div>
   )

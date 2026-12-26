@@ -1,8 +1,11 @@
 import json
 import secrets
+import time
+from collections import Counter
 from collections.abc import AsyncIterator
 from typing import Optional
 
+import anyio
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
@@ -22,7 +25,7 @@ from app.auth import (
     verify_password,
 )
 from app.config import get_settings
-from app.db import get_db
+from app.db import SessionLocal, get_db
 from app.domain import (
     add_cart_item,
     cancel_user_order,
@@ -63,6 +66,11 @@ from app.schemas import (
 )
 
 router = APIRouter()
+
+ORDER_CHECK_SECONDS = 1.5
+ORDER_STREAM_SECONDS = 900  # As long as an access token lasts; the browser then connects again.
+MAX_ORDER_STREAMS = 6
+_order_streams: Counter[str] = Counter()
 
 
 def _profile_out(profile: Profile) -> dict:
@@ -320,6 +328,46 @@ def track_order(order_id: str, db: Session = Depends(get_db), user: User = Depen
     result = order_cards(db, [order])[0]
     db.commit()
     return result
+
+
+@router.get("/api/orders/{order_id}/events")
+def order_events(
+    order_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+) -> StreamingResponse:
+    """Push the order as a server-sent event now and at each new step, until it is delivered or cancelled."""
+    user_id = user.id
+    if not db.scalar(select(Order.id).where(Order.id == order_id, Order.user_id == user_id)):
+        raise HTTPException(404, detail="Order not found")
+    if _order_streams[user_id] >= MAX_ORDER_STREAMS:
+        raise HTTPException(429, detail="This order is already open in several places.")
+    db.commit()
+
+    def read() -> dict:
+        with SessionLocal.begin() as own_db:
+            return order_cards(own_db, [own_db.get_one(Order, order_id)])[0]
+
+    async def events() -> AsyncIterator[str]:
+        _order_streams[user_id] += 1
+        try:
+            shown, sent_at, ends_at = None, 0.0, time.monotonic() + ORDER_STREAM_SECONDS
+            while time.monotonic() < ends_at:
+                order = await anyio.to_thread.run_sync(read)
+                if order["status"] != shown:
+                    shown, sent_at = order["status"], time.monotonic()
+                    yield "data: {}\n\n".format(json.dumps(order, ensure_ascii=False))
+                elif time.monotonic() - sent_at > 20:
+                    sent_at = time.monotonic()
+                    yield ": still here\n\n"  # Proxies close a connection that stays silent.
+                if shown in {"DELIVERED", "CANCELLED"}:
+                    return
+                await anyio.sleep(ORDER_CHECK_SECONDS)
+        finally:
+            _order_streams[user_id] -= 1
+            if not _order_streams[user_id]:
+                del _order_streams[user_id]
+
+    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    return StreamingResponse(events(), media_type="text/event-stream", headers=headers)
 
 
 @router.post("/api/orders/{order_id}/cancel")

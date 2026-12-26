@@ -10,6 +10,7 @@ import pytest
 from conftest import eval_token, signup
 from fastapi.testclient import TestClient
 
+from app import api
 from app.allergens import normalize_allergens
 from app.config import Settings, get_settings, require_private_jwt_secret
 from app.db import _database_url
@@ -394,6 +395,27 @@ def test_an_order_can_be_cancelled_only_until_it_is_being_prepared(
     else:
         assert _error(result)["code"] == "CANCEL_NOT_ALLOWED"
         assert mcp_call(token, "track_order")["structuredContent"]["status"] == status
+
+
+def test_order_steps_are_pushed_until_delivery_and_only_to_the_owner(client: TestClient, monkeypatch) -> None:
+    monkeypatch.setattr(get_settings(), "sim_speed", 3000)
+    monkeypatch.setattr(api, "ORDER_CHECK_SECONDS", 0.005)
+    owner = _auth(signup(client))
+    client.post("/api/cart/items", headers=owner, json={"dish_id": "D0001", "qty": 1})
+    confirmation = client.post("/api/orders/preview", headers=owner, json={}).json()["confirmation_id"]
+    order_id = client.post("/api/orders", headers=owner, json={"confirmation_id": confirmation}).json()["id"]
+    path = "/api/orders/{}/events".format(order_id)
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=_auth(signup(client, email="other@example.com"))).status_code == 404
+
+    response = client.get(path, headers=owner)
+    assert response.headers["content-type"].startswith("text/event-stream")
+    steps = [json.loads(line[6:])["status"] for line in response.text.splitlines() if line.startswith("data: ")]
+    assert steps[-1] == "DELIVERED" and len(steps) == len(set(steps)) >= 2
+    assert not api._order_streams
+
+    monkeypatch.setattr(api, "MAX_ORDER_STREAMS", 0)
+    assert client.get(path, headers=owner).status_code == 429
 
 
 def test_an_assistant_connected_to_a_real_account_follows_its_profile(client: TestClient, mcp_call) -> None:
