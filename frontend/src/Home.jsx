@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, chat } from './api.js'
+import Browse, { NO_FILTERS } from './Browse.jsx'
 import CartPage, { CartSlip } from './Cart.jsx'
-import { FINISHED, STEPS } from './format.js'
+import { FINISHED, STEPS, rupees } from './format.js'
+import { Header, Tabs } from './Header.jsx'
 import History from './History.jsx'
 import Messages from './Messages.jsx'
 import { OrderPage, OrdersPage } from './Orders.jsx'
-import Plate from './Plate.jsx'
-import ProfileFields, { DIETS, allergenName } from './ProfileFields.jsx'
+import ProfileFields from './ProfileFields.jsx'
+import Question from './Question.jsx'
+import Restaurant from './Restaurant.jsx'
 import { usePolling } from './usePolling.js'
+import { clearCache } from './useResource.js'
 
 function ProfileDialog({ profile, onSaved, onClose }) {
   const dialog = useRef(null)
@@ -50,16 +54,61 @@ function ProfileDialog({ profile, onSaved, onClose }) {
   )
 }
 
+const TITLES = { chat: 'Ask Genie', cart: 'Your cart', orders: 'My orders', history: 'Past chats' }
+
+function decode(text) {
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return text
+  }
+}
 const readRoute = () => {
-  const [page = 'chat', id] = window.location.hash.replace(/^#\/?/, '').split('/')
-  return { page: ['cart', 'orders', 'history'].includes(page) ? page : 'chat', id }
+  const [name, id] = window.location.hash.replace(/^#\/?/, '').split('/')
+  if (name === 'search' && id) return { page: 'home', query: decode(id) }
+  if (name === 'restaurant' && id) return { page: 'restaurant', id: decode(id) }
+  return { page: TITLES[name] ? name : 'home', id }
 }
 const go = (path) => {
   window.location.hash = `#/${path}`
 }
 
-export default function Home({ profile, onProfile, onSignOut }) {
+/** Follow the address bar. New pages open at the top; going back returns to where you were. */
+function useRoute(onChange) {
   const [route, setRoute] = useState(readRoute)
+  const scrolls = useRef(new Map())
+  const visit = useRef(0)
+  useEffect(() => {
+    window.history.scrollRestoration = 'manual'
+    const arrive = () => {
+      scrolls.current.set(visit.current, window.scrollY)
+      const seen = window.history.state?.visit
+      visit.current = seen ?? Date.now()
+      if (seen === undefined) window.history.replaceState({ visit: visit.current }, '')
+      setRoute(readRoute())
+      onChange()
+    }
+    visit.current = window.history.state?.visit ?? 0
+    window.history.replaceState({ visit: visit.current }, '')
+    window.addEventListener('hashchange', arrive)
+    return () => window.removeEventListener('hashchange', arrive)
+  }, [onChange])
+  useLayoutEffect(() => {
+    window.scrollTo(0, scrolls.current.get(visit.current) ?? 0)
+  }, [route])
+  useEffect(() => {
+    const title = route.query ? `“${route.query}”` : TITLES[route.page]
+    document.title = title ? `${title} | Twiggy Genie` : 'Twiggy Genie: food delivery that listens'
+  }, [route])
+  return route
+}
+
+export default function Home({ profile, onProfile, onSignOut }) {
+  const [notice, setNotice] = useState('')
+  const route = useRoute(useCallback(() => setNotice(''), []))
+  const [filters, setFilters] = useState(NO_FILTERS)
+  const [question, setQuestion] = useState(null)
+  const [saving, setSaving] = useState(false)
   const [chatId, setChatId] = useState(null)
   const [messages, setMessages] = useState([])
   const [approval, setApproval] = useState(null)
@@ -68,7 +117,6 @@ export default function Home({ profile, onProfile, onSignOut }) {
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [happy, setHappy] = useState(false)
-  const [notice, setNotice] = useState('')
   const [draft, setDraft] = useState('')
   const [editing, setEditing] = useState(false)
   const input = useRef(null)
@@ -90,15 +138,6 @@ export default function Home({ profile, onProfile, onSignOut }) {
         { id: nextId.current++, from: 'genie', text: turn.genie, tools: [] },
       ]),
     )
-  }, [])
-
-  useEffect(() => {
-    const change = () => {
-      setRoute(readRoute())
-      setNotice('')
-    }
-    window.addEventListener('hashchange', change)
-    return () => window.removeEventListener('hashchange', change)
   }, [])
 
   useEffect(() => {
@@ -131,7 +170,7 @@ export default function Home({ profile, onProfile, onSignOut }) {
   const orderId = order?.id
   const tracking = order && !FINISHED.includes(order.status)
   const reloadOrder = useCallback(() => loadOrder(orderId).catch(() => {}), [loadOrder, orderId])
-  usePolling(reloadOrder, 5000, Boolean(tracking) && route.page === 'chat')
+  usePolling(reloadOrder, 5000, Boolean(tracking) && ['chat', 'home'].includes(route.page))
 
   useEffect(() => {
     if (!happy) return
@@ -139,7 +178,7 @@ export default function Home({ profile, onProfile, onSignOut }) {
     return () => clearTimeout(timer)
   }, [happy])
 
-  const say = async (text) => {
+  const say = async (text, fresh = false) => {
     const message = text.trim()
     if (!message || busy || !loaded) return
     const [yours, id] = [nextId.current++, nextId.current++]
@@ -155,7 +194,7 @@ export default function Home({ profile, onProfile, onSignOut }) {
     ])
     let ordered = null
     try {
-      await chat(message, chatId, setChatId, (event) => {
+      await chat(message, fresh ? null : chatId, setChatId, (event) => {
         if (event.type === 'text') change((m) => ({ text: m.text + event.text }))
         else if (event.type === 'text_reset') change(() => ({ text: '' }))
         else if (event.type === 'tool_start')
@@ -186,14 +225,58 @@ export default function Home({ profile, onProfile, onSignOut }) {
     }
   }
 
-  const setQuantity = async (dishId, qty) => {
+  const changes = useRef({ latest: 0, queue: Promise.resolve() })
+  const setQuantity = (dish, qty) => {
     setApproval(null) // The preview no longer matches the cart.
     setNotice('')
-    try {
-      setCart(await api('/api/cart/items', 'POST', { dish_id: dishId, qty }))
-    } catch (problem) {
-      setNotice(problem.message)
+    setSaving(true)
+    const change = ++changes.current.latest
+    // Show the new number at once, so quick taps count up instead of repeating the same request.
+    setCart((now) => {
+      const items = now?.items.map((item) =>
+        item.dish_id === dish.id ? { ...item, qty, subtotal: item.unit_price * qty } : item,
+      )
+      return now && { ...now, items, total: items.reduce((sum, item) => sum + item.subtotal, 0) }
+    })
+    const save = async () => {
+      const body = { dish_id: dish.id, qty }
+      try {
+        let fresh
+        try {
+          fresh = await api('/api/cart/items', 'POST', body)
+        } catch (problem) {
+          if (problem.code !== 'CART_RESTAURANT_MISMATCH') throw problem
+          const replace = await new Promise((resolve) => {
+            setQuestion({
+              text: `Your cart has food from another restaurant. Replace it with ${dish.name} from ${dish.restaurant}?`,
+              yes: 'Replace cart',
+              no: 'Keep my cart',
+              onAnswer: resolve,
+            })
+          })
+          setQuestion(null)
+          fresh = await (replace
+            ? api('/api/cart/items', 'POST', { ...body, replace_cart: true })
+            : api('/api/cart'))
+        }
+        if (change === changes.current.latest) setCart(fresh)
+      } catch (problem) {
+        setNotice(problem.message)
+        await loadCart().catch(() => {})
+      } finally {
+        if (change === changes.current.latest) setSaving(false)
+      }
     }
+    // One at a time and in order, so the last tap wins.
+    changes.current.queue = changes.current.queue.then(save)
+  }
+
+  const ask = (text) => {
+    if (busy || !text.trim()) return
+    // A new chat, so limits stated in an older one don't quietly apply.
+    showChat(null)
+    go('chat')
+    say(text, true)
   }
 
   const openChat = async (id) => {
@@ -217,45 +300,35 @@ export default function Home({ profile, onProfile, onSignOut }) {
     await Promise.all([loadCart(), loadOrder(id)])
   }
 
-  const count = cart?.items.reduce((sum, item) => sum + item.qty, 0) ?? 0
-  const tabs = [
-    ['chat', 'Chat'],
-    ['cart', count ? `Cart (${count})` : 'Cart'],
-    ['orders', 'My orders'],
-    ['history', 'Past chats'],
-  ]
-  return (
-    <div className={`home ${route.page === 'chat' ? 'with-slip' : ''}`}>
-      <aside className="leaf side">
-        <p className="brand">Twiggy Genie</p>
-        <Plate mood={busy ? 'thinking' : happy ? 'happy' : 'idle'} />
-        <nav aria-label="Main">
-          {tabs.map(([page, label]) => (
-            <a key={page} href={`#/${page}`} aria-current={route.page === page ? 'page' : undefined}>
-              {label}
-            </a>
-          ))}
-        </nav>
-        <div className="about">
-          <p>
-            <strong>{DIETS[profile.diet] ?? profile.diet}</strong> in <strong>{profile.city}</strong>
-          </p>
-          <p>
-            {profile.allergens.length ? `Never ${profile.allergens.map(allergenName).join(', ')}` : 'No allergies saved'}
-          </p>
-        </div>
-        <div className="side-actions">
-          <button onClick={() => setEditing(true)} disabled={busy}>
-            Edit profile
-          </button>
-          <button onClick={() => onSignOut().catch((problem) => setNotice(problem.message))}>Sign out</button>
-        </div>
-      </aside>
+  const signOut = () =>
+    onSignOut()
+      .then(clearCache)
+      .catch((problem) => setNotice(problem.message))
 
+  const quantities = Object.fromEntries(cart?.items.map((item) => [item.dish_id, item.qty]) ?? [])
+  const count = cart?.items.reduce((sum, item) => sum + item.qty, 0) ?? 0
+  // Menus depend on the food profile, so a changed profile must not show older ones.
+  const version = JSON.stringify(profile)
+  const browsing = ['home', 'restaurant'].includes(route.page)
+  const shared = { profile, version, quantities, busy: busy || !loaded, onAsk: ask, onQuantity: setQuantity }
+  return (
+    <div className={`shell ${route.page === 'chat' ? 'chatting' : ''}`}>
+      <Header
+        page={route.page}
+        query={route.query ?? ''}
+        profile={profile}
+        count={count}
+        onSearch={(text) => go(text ? `search/${encodeURIComponent(text)}` : '')}
+        onEditProfile={() => setEditing(true)}
+        onSignOut={signOut}
+      />
       {route.page === 'chat' ? (
-        <>
-          <main className="chat">
+        <main className="chat-page">
+          <div className="chat">
             <div className="chat-head">
+              <a className="link" href="#/history">
+                Past chats
+              </a>
               <button className="link" onClick={newChat} disabled={busy || !messages.length}>
                 New chat
               </button>
@@ -263,6 +336,7 @@ export default function Home({ profile, onProfile, onSignOut }) {
             <Messages
               messages={messages}
               loaded={loaded}
+              mood={busy ? 'thinking' : happy ? 'happy' : 'idle'}
               approval={busy ? null : approval}
               onSay={say}
               onChange={() => {
@@ -277,9 +351,6 @@ export default function Home({ profile, onProfile, onSignOut }) {
                 say(draft)
               }}
             >
-              <div role="alert" className="error">
-                {notice}
-              </div>
               <div className="composer-row">
                 <input
                   ref={input}
@@ -295,7 +366,7 @@ export default function Home({ profile, onProfile, onSignOut }) {
                 </button>
               </div>
             </form>
-          </main>
+          </div>
           <aside className="slip-side">
             {order && (
               <a className="order-link" href={`#/orders/${order.id}`}>
@@ -305,22 +376,25 @@ export default function Home({ profile, onProfile, onSignOut }) {
             )}
             <CartSlip cart={cart} busy={busy} onQuantity={setQuantity} />
           </aside>
-        </>
+        </main>
       ) : (
-        <main className="page-side">
-          <div role="alert" className="error notice">
-            {notice}
-          </div>
+        <main>
+          {route.page === 'home' && (
+            <Browse
+              {...shared}
+              query={route.query}
+              filters={filters}
+              onFilters={setFilters}
+              order={tracking ? order : null}
+            />
+          )}
+          {route.page === 'restaurant' && <Restaurant {...shared} key={route.id} id={route.id} />}
           {route.page === 'cart' && (
             <CartPage
               cart={cart}
               address={profile.address_line}
-              busy={busy}
+              busy={busy || saving}
               onQuantity={setQuantity}
-              onAdded={(fresh) => {
-                setApproval(null)
-                setCart(fresh)
-              }}
               onOrdered={ordered}
               onEditProfile={() => setEditing(true)}
             />
@@ -338,6 +412,31 @@ export default function Home({ profile, onProfile, onSignOut }) {
           )}
         </main>
       )}
+      {route.page !== 'chat' && (
+        <footer>
+          <p>
+            <strong>Twiggy Genie</strong> is a demo. Orders and deliveries are simulated, and no real food is sent.
+          </p>
+        </footer>
+      )}
+      {browsing && count > 0 && (
+        <a className="cart-bar" href="#/cart">
+          <span>
+            {count} {count === 1 ? 'item' : 'items'}, {rupees(cart.total)}
+          </span>
+          <strong>View cart</strong>
+        </a>
+      )}
+      <Tabs page={route.page} count={count} />
+      <div role="alert" className="toast">
+        {notice && (
+          <>
+            <span>{notice}</span>
+            <button onClick={() => setNotice('')}>Close</button>
+          </>
+        )}
+      </div>
+      {question && <Question {...question} />}
       {editing && (
         <ProfileDialog
           profile={profile}

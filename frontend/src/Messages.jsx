@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { api } from './api.js'
+import Plate from './Plate.jsx'
 import { allergenName } from './ProfileFields.jsx'
 
 const STARTERS = [
@@ -84,7 +85,7 @@ const Bubble = memo(function Bubble({ message }) {
 })
 
 /** The empty chat. Someone who has ordered before is offered their usual first. */
-function Welcome({ onSay }) {
+function Welcome({ mood, onSay }) {
   const [usual, setUsual] = useState(null)
   useEffect(() => {
     let stale = false
@@ -101,6 +102,7 @@ function Welcome({ onSay }) {
 
   return (
     <div className="empty">
+      <Plate mood={mood} />
       <h1>{usual ? `Your usual from ${usual.restaurant}?` : 'What are you hungry for?'}</h1>
       <p>
         {usual
@@ -125,7 +127,7 @@ function Welcome({ onSay }) {
 
 const YES = { order: 'Yes, pay on delivery', large_order: "Yes, I'm sure", cancel: 'Yes, cancel it' }
 
-export default function Messages({ messages, loaded, approval, onSay, onChange }) {
+export default function Messages({ messages, loaded, mood, approval, onSay, onChange }) {
   const box = useRef(null)
   const pinned = useRef(true)
   useEffect(() => {
@@ -140,7 +142,7 @@ export default function Messages({ messages, loaded, approval, onSay, onChange }
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
       }}
     >
-      {loaded && !messages.length && <Welcome onSay={onSay} />}
+      {loaded && !messages.length && <Welcome mood={mood} onSay={onSay} />}
       <div role="log" aria-label="Conversation">
         {messages.map((message) =>
           message.from === 'you' ? (

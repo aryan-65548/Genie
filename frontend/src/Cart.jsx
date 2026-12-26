@@ -1,33 +1,26 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from './api.js'
 import { confirmCart, payOnline } from './checkout.js'
+import Food from './Food.jsx'
 import { rupees } from './format.js'
 import { allergenName } from './ProfileFields.jsx'
+import Quantity from './Quantity.jsx'
+import Question from './Question.jsx'
 
 export function CartItems({ cart, busy, onQuantity }) {
   return (
     <ul className="cart-items">
       {cart.items.map((item) => (
         <li key={item.dish_id}>
+          <Food name={item.name} />
           <span className="dish">{item.name}</span>
           <span className="price">{rupees(item.subtotal)}</span>
-          <span className="quantity">
-            <button
-              aria-label={`One less ${item.name}`}
-              disabled={busy}
-              onClick={() => onQuantity(item.dish_id, item.qty - 1)}
-            >
-              −
-            </button>
-            {item.qty}
-            <button
-              aria-label={`One more ${item.name}`}
-              disabled={busy || item.qty >= 50}
-              onClick={() => onQuantity(item.dish_id, item.qty + 1)}
-            >
-              +
-            </button>
-          </span>
+          <Quantity
+            dish={{ id: item.dish_id, name: item.name }}
+            qty={item.qty}
+            disabled={busy}
+            onQuantity={onQuantity}
+          />
         </li>
       ))}
     </ul>
@@ -56,100 +49,7 @@ export function CartSlip({ cart, busy, onQuantity }) {
   )
 }
 
-function AddFood({ cart, busy, onAdd }) {
-  const [query, setQuery] = useState('')
-  const [found, setFound] = useState(null)
-  const [error, setError] = useState('')
-  const [searching, setSearching] = useState(false)
-
-  const search = async (event) => {
-    event.preventDefault()
-    setSearching(true)
-    setError('')
-    try {
-      const rows = await api(`/api/restaurants?q=${encodeURIComponent(query.trim())}`)
-      const open = rows.filter((row) => row.is_open)
-      // The cart's own restaurant comes first, since adding from another one replaces the cart.
-      open.sort((a, b) => (b.id === cart?.restaurant_id) - (a.id === cart?.restaurant_id))
-      setFound(open.slice(0, 6))
-    } catch (problem) {
-      setError(problem.message)
-    } finally {
-      setSearching(false)
-    }
-  }
-
-  return (
-    <section className="add-food" aria-labelledby="add-title">
-      <h2 id="add-title">Add something yourself</h2>
-      <form className="composer-row" onSubmit={search}>
-        <input
-          aria-label="Search for a dish or restaurant"
-          placeholder="Dosa, biryani, dessert…"
-          required
-          maxLength={100}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        <button className="quiet" disabled={searching}>
-          {searching ? 'Searching…' : 'Search'}
-        </button>
-      </form>
-      <div role="alert" className="error">
-        {error}
-      </div>
-      {found?.length === 0 && <p>Nothing open nearby matches that and your food profile. Try another dish.</p>}
-      {found?.map((restaurant) => (
-        <div key={restaurant.id} className="menu">
-          <h3>
-            {restaurant.name} <small>{restaurant.eta_minutes} min</small>
-          </h3>
-          <ul>
-            {restaurant.matching_dishes.slice(0, 5).map((dish) => {
-              const inCart = cart?.items.find((item) => item.dish_id === dish.id)?.qty ?? 0
-              return (
-                <li key={dish.id}>
-                  <span className="dish">{dish.name}</span>
-                  <span className="price">{rupees(dish.price)}</span>
-                  <button
-                    className="quiet"
-                    aria-label={`Add ${dish.name} from ${restaurant.name}`}
-                    disabled={busy || inCart >= 50}
-                    onClick={() => onAdd(dish, inCart + 1, restaurant)}
-                  >
-                    {inCart ? `Add (${inCart})` : 'Add'}
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      ))}
-    </section>
-  )
-}
-
-function Question({ text, yes, no, onAnswer }) {
-  const dialog = useRef(null)
-  useEffect(() => dialog.current.showModal(), [])
-  return (
-    <dialog ref={dialog} onClose={() => onAnswer(dialog.current.returnValue === 'yes')}>
-      <form method="dialog">
-        <p>{text}</p>
-        <div className="actions">
-          <button className="primary" value="yes">
-            {yes}
-          </button>
-          <button className="quiet" value="no">
-            {no}
-          </button>
-        </div>
-      </form>
-    </dialog>
-  )
-}
-
-export default function CartPage({ cart, address, busy, onQuantity, onAdded, onOrdered, onEditProfile }) {
+export default function CartPage({ cart, address, busy, onQuantity, onOrdered, onEditProfile }) {
   const [online, setOnline] = useState(null)
   const [method, setMethod] = useState(null)
   const [ordering, setOrdering] = useState(false)
@@ -179,21 +79,6 @@ export default function CartPage({ cart, address, busy, onQuantity, onAdded, onO
       })
     })
 
-  const add = async (dish, qty, restaurant) => {
-    setError('')
-    const body = { dish_id: dish.id, qty }
-    try {
-      if (cart?.restaurant_id && cart.restaurant_id !== restaurant.id) {
-        const text = `Your cart has food from another restaurant. Replace it with ${dish.name} from ${restaurant.name}?`
-        if (!(await ask(text, 'Replace cart', 'Keep my cart'))) return
-        body.replace_cart = true
-      }
-      onAdded(await api('/api/cart/items', 'POST', body))
-    } catch (problem) {
-      setError(problem.message)
-    }
-  }
-
   const order = async () => {
     setOrdering(true)
     setError('')
@@ -216,19 +101,32 @@ export default function CartPage({ cart, address, busy, onQuantity, onAdded, onO
   }
 
   return (
-    <div className="page cart-page">
+    <div className="wide cart-page">
       <h1>Your cart</h1>
-      <div className="cart-columns">
+      <div className={cart?.items.length ? 'cart-columns' : ''}>
         <div>
           {cart?.items.length ? (
-            <CartItems cart={cart} busy={locked} onQuantity={onQuantity} />
+            <>
+              <CartItems cart={cart} busy={locked} onQuantity={onQuantity} />
+              <a className="link" href={`#/restaurant/${cart.restaurant_id}`}>
+                Add more from this restaurant
+              </a>
+            </>
+          ) : cart ? (
+            <div className="none">
+              <p>Your cart is empty.</p>
+              <div className="actions">
+                <a className="primary" href="#/">
+                  Browse restaurants
+                </a>
+                <a className="quiet" href="#/chat">
+                  Ask Genie to choose
+                </a>
+              </div>
+            </div>
           ) : (
-            <p className="nothing">
-              {cart ? 'Your cart is empty. Search below, or ' : 'Loading your cart…'}
-              {cart && <a href="#/chat">ask Genie to choose</a>}
-            </p>
+            <p>Loading your cart…</p>
           )}
-          <AddFood cart={cart} busy={locked} onAdd={add} />
         </div>
         {cart?.items.length > 0 && (
           <section className="slip bill" aria-label="Order summary">
