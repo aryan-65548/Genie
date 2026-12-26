@@ -125,6 +125,7 @@ def test_mcp_registers_the_required_typed_tools() -> None:
         "place_order",
         "track_order",
         "cancel_order",
+        "get_usual",  # Ours, beyond the eight in the brief.
     }
     max_price_schema = tools["search_restaurants"].parameters["properties"]["max_price"]["anyOf"][0]
     assert max_price_schema["type"] == "integer"

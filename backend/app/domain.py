@@ -692,6 +692,69 @@ def order_cards(db: Session, orders: Sequence[Order]) -> list[dict[str, Any]]:
     ]
 
 
+def usual_orders(
+    db: Session, user: User, restaurant: str | None = None, exclude_allergens: list[str] | None = None
+) -> dict[str, Any]:
+    """What this user keeps ordering, most often first and always with the latest, checked against today's menu, prices and food profile."""
+    exclude_allergens = normalize_allergens(exclude_allergens or [])
+    orders = db.scalars(
+        select(Order)
+        .where(Order.user_id == user.id, Order.status != "CANCELLED")
+        .order_by(Order.placed_at.desc())
+        .limit(50)
+    ).all()
+    ordered: dict[str, list[OrderItem]] = {order.id: [] for order in orders}
+    for item in db.scalars(select(OrderItem).where(OrderItem.order_id.in_(ordered)).order_by(OrderItem.id)):
+        ordered[item.order_id].append(item)
+    venue_ids = {order.restaurant_id for order in orders}
+    venues = {row.id: row for row in db.scalars(select(Restaurant).where(Restaurant.id.in_(venue_ids)))}
+    dish_ids = {item.dish_id for items in ordered.values() for item in items}
+    dishes = {dish.id: dish for dish in db.scalars(select(Dish).where(Dish.id.in_(dish_ids)))}
+
+    # The same dishes in the same quantities count as the same order.
+    groups: dict[tuple, list[Order]] = {}
+    for order in orders:
+        venue = venues.get(order.restaurant_id)
+        # Models sometimes send an id where a name belongs.
+        if venue and (not restaurant or restaurant == venue.id or _has_all_words(_words(restaurant), venue.name)):
+            basket = frozenset((item.dish_id, item.qty) for item in ordered[order.id])
+            groups.setdefault((order.restaurant_id, basket), []).append(order)
+
+    # Groups start in order of their latest order, and sorting keeps that order between equals.
+    by_recency = list(groups.items())
+    chosen = sorted(by_recency, key=lambda group: -len(group[1]))[:3]
+    if by_recency and by_recency[0] not in chosen:
+        chosen[-1] = by_recency[0]  # "Same as last time" always needs the latest one.
+    usuals = []
+    for (venue_id, _), same in chosen:
+        items = []
+        for item in ordered[same[0].id]:
+            dish = dishes.get(item.dish_id)
+            reason = dish_block_reason(dish, user.profile, exclude_allergens) if dish else "NO_LONGER_SOLD"
+            items.append(
+                {
+                    "dish_id": item.dish_id,
+                    "name": dish.name if dish else item.name,
+                    "qty": item.qty,
+                    "unit_price": dish.price if dish else item.price,
+                    "allowed": reason is None,
+                    "blocked_reason": reason,
+                }
+            )
+        usuals.append(
+            {
+                "restaurant_id": venue_id,
+                "restaurant": venues[venue_id].name,
+                "is_open": restaurant_is_accepting(venues[venue_id]),
+                "times_ordered": len(same),
+                "last_ordered_at": same[0].placed_at.isoformat() + "Z",
+                "items": items,
+                "total": sum(item["unit_price"] * item["qty"] for item in items if item["allowed"]),
+            }
+        )
+    return {"usuals": usuals, "warnings": allergen_warnings(user.profile, exclude_allergens)}
+
+
 def order_timeline(order: Order) -> list[dict[str, Any]]:
     """Past and expected steps, marked by whether each was reached. A cancelled order keeps only past steps."""
     now = datetime.utcnow()

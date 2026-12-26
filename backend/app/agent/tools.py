@@ -30,9 +30,11 @@ def _tool(name: str, description: str, required: tuple[str, ...] = (), **propert
 
 _TEXT = {"type": "string"}
 _NUMBER = {"type": "integer"}
+_ONLY_IF_NAMED = {"type": "string", "description": "Restaurant name, only if the user named one"}
 _EXCLUDE = {"type": "array", "items": _TEXT, "description": "Extra allergens to avoid"}
 
 # Short schemas save tokens; the MCP server still validates every call. place_order is deliberately absent.
+# reorder_usual is the one addition: the app runs it as several MCP calls, because models tend to skip dishes.
 MODEL_TOOLS = [
     _tool(
         "search_restaurants",
@@ -64,6 +66,24 @@ MODEL_TOOLS = [
         dish_id=_TEXT,
         qty=_NUMBER,
         replace_cart={"type": "boolean", "description": "Empty a cart from another restaurant first"},
+        exclude_allergens=_EXCLUDE,
+    ),
+    _tool(
+        "get_usual",
+        "Answer questions about what the user ordered before. To order it again, use reorder_usual instead.",
+        restaurant=_ONLY_IF_NAMED,
+        exclude_allergens=_EXCLUDE,
+    ),
+    _tool(
+        "reorder_usual",
+        "Fill the cart with a whole past order: the user's usual one, or their last one.",
+        ("which",),
+        which={
+            "type": "string",
+            "enum": ["usual", "last"],
+            "description": "usual: ordered most often, for 'my usual'. last: most recent, for 'same as last time'",
+        },
+        restaurant=_ONLY_IF_NAMED,
         exclude_allergens=_EXCLUDE,
     ),
     _tool("view_cart", "Show the current cart."),
@@ -189,6 +209,40 @@ def compact_menu(result: dict[str, Any]) -> dict[str, Any]:
         "hidden_for_diet_or_allergens": len(result["dishes"]) - len(allowed),
         "warnings": result["warnings"],
     }
+
+
+def compact_usual(result: dict[str, Any], restaurant: str | None = None) -> dict[str, Any]:
+    compact: dict[str, Any] = {
+        "usuals": [
+            {
+                "restaurant_id": usual["restaurant_id"],
+                "restaurant": clean(usual["restaurant"]),
+                "open": usual["is_open"],
+                "times_ordered": usual["times_ordered"],
+                "last_ordered": usual["last_ordered_at"][:16],
+                "dishes": [
+                    {
+                        "id": item["dish_id"],
+                        "name": clean(item["name"]),
+                        "qty": item["qty"],
+                        "price": item["unit_price"],
+                    }
+                    for item in usual["items"]
+                    if item["allowed"]
+                ],
+                "not_available_now": [clean(item["name"]) for item in usual["items"] if not item["allowed"]],
+            }
+            for usual in result["usuals"]
+        ],
+        "warnings": result["warnings"],
+    }
+    if not compact["usuals"]:
+        compact["hint"] = (
+            "No past orders from that restaurant. There may be some from others: leave the restaurant out to see them."
+            if restaurant
+            else "This user has no past orders. Say so, and ask what they would like."
+        )
+    return compact
 
 
 def compact_cart(result: dict[str, Any]) -> dict[str, Any]:

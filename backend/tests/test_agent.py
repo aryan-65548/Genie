@@ -536,6 +536,8 @@ def test_model_tools_match_the_mcp_tools() -> None:
     server_tools = {tool.name: tool.parameters["properties"] for tool in mcp._tool_manager.list_tools()}
     for tool in MODEL_TOOLS:
         function = tool["function"]
+        if function["name"] == "reorder_usual":
+            continue  # Run by the app as get_usual and add_to_cart.
         assert set(function["parameters"]["properties"]) <= set(server_tools[function["name"]])
 
 

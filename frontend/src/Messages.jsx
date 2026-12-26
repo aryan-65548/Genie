@@ -1,4 +1,5 @@
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
+import { api } from './api.js'
 import { allergenName } from './ProfileFields.jsx'
 
 const STARTERS = [
@@ -26,6 +27,10 @@ function describe({ name, arguments: args, result }) {
     }
     case 'get_menu':
       return `Read the menu${result?.restaurant ? ` at ${result.restaurant.name}` : ''}`
+    case 'reorder_usual':
+      return `Filled the cart with your ${args.which === 'last' ? 'last order' : 'usual'}`
+    case 'get_usual':
+      return 'Looked at your past orders'
     case 'add_to_cart':
       return args.qty === 0 ? 'Removed a dish from the cart' : 'Updated the cart'
     case 'view_cart':
@@ -78,6 +83,46 @@ const Bubble = memo(function Bubble({ message }) {
   )
 })
 
+/** The empty chat. Someone who has ordered before is offered their usual first. */
+function Welcome({ onSay }) {
+  const [usual, setUsual] = useState(null)
+  useEffect(() => {
+    let stale = false
+    api('/api/usual')
+      .then(({ usuals }) => {
+        const ready = usuals.find((one) => one.is_open && one.items.every((item) => item.allowed))
+        if (!stale) setUsual(ready)
+      })
+      .catch(() => {}) // Only a shortcut: the other suggestions still work.
+    return () => {
+      stale = true
+    }
+  }, [])
+
+  return (
+    <div className="empty">
+      <h1>{usual ? `Your usual from ${usual.restaurant}?` : 'What are you hungry for?'}</h1>
+      <p>
+        {usual
+          ? `${usual.items.map((item) => `${item.qty} × ${item.name}`).join(', ')} for ₹${usual.total.toLocaleString('en-IN')}. Or say what you feel like instead, in English or Hinglish.`
+          : 'Say it however you like, in English or Hinglish. Include a price, a time or anything to avoid.'}
+      </p>
+      <div className="starters">
+        {usual && (
+          <button className="primary" onClick={() => onSay(`My usual from ${usual.restaurant}`)}>
+            Get my usual
+          </button>
+        )}
+        {STARTERS.map((text) => (
+          <button key={text} className="quiet" onClick={() => onSay(text)}>
+            {text}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 const YES = { order: 'Yes, pay on delivery', large_order: "Yes, I'm sure", cancel: 'Yes, cancel it' }
 
 export default function Messages({ messages, loaded, approval, onSay, onChange }) {
@@ -95,19 +140,7 @@ export default function Messages({ messages, loaded, approval, onSay, onChange }
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
       }}
     >
-      {loaded && !messages.length && (
-        <div className="empty">
-          <h1>What are you hungry for?</h1>
-          <p>Say it however you like, in English or Hinglish. Include a price, a time or anything to avoid.</p>
-          <div className="starters">
-            {STARTERS.map((text) => (
-              <button key={text} className="quiet" onClick={() => onSay(text)}>
-                {text}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      {loaded && !messages.length && <Welcome onSay={onSay} />}
       <div role="log" aria-label="Conversation">
         {messages.map((message) =>
           message.from === 'you' ? (

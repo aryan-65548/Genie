@@ -34,6 +34,7 @@ from app.domain import (
     preview_cart_order,
     search_restaurant_cards,
     set_default_location,
+    usual_orders,
 )
 from app.models import ChatTurn, Confirmation, Conversation, Order, Profile, User
 from app.payments import complete_payment, payments_enabled, recover_payments, start_payment
@@ -262,6 +263,12 @@ def list_orders(db: Session = Depends(get_db), user: User = Depends(get_current_
     result = order_cards(db, orders.all())
     db.commit()
     return result
+
+
+@router.get("/api/usual")
+def get_usual(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> dict:
+    """What the user orders most, for suggesting it at the start of a chat."""
+    return usual_orders(db, user)
 
 
 @router.get("/api/orders/{order_id}")

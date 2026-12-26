@@ -18,6 +18,7 @@ from app.domain import (
     preview_cart_order,
     search_restaurant_cards,
     track_user_order,
+    usual_orders,
 )
 from app.mcp.auth import current_mcp_user_id
 from app.mcp.server import mcp
@@ -117,6 +118,30 @@ class RestaurantInfo(BaseModel):
 class GetMenuOutput(BaseModel):
     restaurant: RestaurantInfo
     dishes: List[MenuDish]
+    warnings: List[str] = Field(default_factory=list)
+
+
+class UsualItem(BaseModel):
+    dish_id: str
+    name: str
+    qty: int
+    unit_price: int = Field(description="Today's price, which may differ from last time.")
+    allowed: bool
+    blocked_reason: Optional[str] = None
+
+
+class UsualOrder(BaseModel):
+    restaurant_id: str
+    restaurant: str
+    is_open: bool
+    times_ordered: int
+    last_ordered_at: str
+    items: List[UsualItem]
+    total: int = Field(description="Today's total for the allowed items.")
+
+
+class GetUsualOutput(BaseModel):
+    usuals: List[UsualOrder]
     warnings: List[str] = Field(default_factory=list)
 
 
@@ -257,6 +282,23 @@ def get_menu(
             return GetMenuOutput(**menu_for_user(db, user, args.restaurant_id, args.exclude_allergens))
     except HTTPException as exc:
         raise _as_tool_error(exc) from exc
+
+
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
+def get_usual(
+    restaurant: Annotated[
+        Optional[str], Field(max_length=120, description="Only orders from a restaurant with this name.")
+    ] = None,
+    exclude_allergens: Annotated[Optional[List[str]], Field(max_length=30)] = None,
+) -> GetUsualOutput:
+    """Return what the authenticated user has ordered before, most often first, with today's prices.
+    The latest order is always included.
+
+    Use it for "my usual" or "same as last time". Nothing is added to the cart. Items that are not allowed no longer
+    fit the user's diet or allergens, or are no longer sold.
+    """
+    with SessionLocal() as db:
+        return GetUsualOutput(**usual_orders(db, _user_for_call(db), restaurant, exclude_allergens))
 
 
 @mcp.tool(annotations=ToolAnnotations(destructive_hint=False))

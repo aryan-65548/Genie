@@ -30,6 +30,7 @@ from app.agent.tools import (
     compact_menu,
     compact_order,
     compact_search,
+    compact_usual,
     tidy_search,
 )
 from app.auth import new_user_id
@@ -61,6 +62,8 @@ exactly one short question and call no tools. Otherwise make sensible choices yo
 the replacement first, then set the old dish to 0. Then call preview_order again.
 - One cart holds one restaurant. For a swap, check that restaurant's menu first. If the replacement is elsewhere, use \
 replace_cart; the preview shows the user the result.
+- For "my usual" or "same as last time", call reorder_usual, make any change the user asked for, then call \
+preview_order.
 - If nothing matches or a dish is blocked, say so plainly and offer an allowed alternative. Do not add it unasked.
 - Pass on any warnings from tools.
 
@@ -231,7 +234,7 @@ def _fingerprint(cart: dict[str, Any], details: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(shown, sort_keys=True).encode()).hexdigest()
 
 
-async def _ask_to_order(user_id: str, chat_id: str) -> tuple[str, Event]:
+async def _ask_to_order(user_id: str, chat_id: str, left_out: list[str] | None = None) -> tuple[str, Event]:
     """Check the cart, write the preview, and start waiting for a yes."""
     preview = await call_mcp(user_id, "preview_order")
     cart = await call_mcp(user_id, "view_cart")
@@ -254,6 +257,7 @@ async def _ask_to_order(user_id: str, chat_id: str) -> tuple[str, Event]:
         "Estimated delivery: {} minutes".format(cart["eta_minutes"]),
         "Deliver to: {}".format(clean(details["address"], 300) or "no address saved in your profile"),
     ]
+    lines += ["Left out of your usual: " + ", ".join(left_out)] if left_out else []
     lines += ["Note: " + warning for warning in preview["warnings"]]
     lines.append('Reply "yes" to order and pay on delivery, or tell me what to change.')
     pending = {"kind": "order", "shown": _fingerprint(cart, details), "asked_again": False}
@@ -324,10 +328,42 @@ async def _answer_approval(
 # --- The model loop. ---
 
 
+def _cart_for_model(cart: dict[str, Any], session: Conversation) -> dict[str, Any]:
+    result = compact_cart(cart)
+    if session.max_total is not None and result["total"] > session.max_total:
+        result["warnings"] = [
+            *result["warnings"],
+            "Over the user's limit of ₹{}. Reduce it before previewing.".format(session.max_total),
+        ]
+    return result
+
+
+async def _reorder(
+    user_id: str, usuals: list[dict[str, Any]], latest: bool, excluded: list[str], session: Conversation
+) -> dict[str, Any]:
+    """Make the cart match a past order, apart from dishes that are no longer possible."""
+    usual = max(usuals, key=lambda one: one["last_ordered_at"]) if latest else usuals[0]
+    allowed = [item for item in usual["items"] if item["allowed"]]
+    missing = [clean(item["name"]) for item in usual["items"] if not item["allowed"]]
+    # Checked before touching the cart, so that a refusal leaves it as it was.
+    if not usual["is_open"]:
+        raise ToolFailure("RESTAURANT_CLOSED", clean(usual["restaurant"]) + " is closed right now.")
+    if not allowed:
+        raise ToolFailure("NOTHING_AVAILABLE", "Not available or not allowed now: " + ", ".join(missing))
+    cart = await call_mcp(user_id, "view_cart")
+    for item in cart["items"]:
+        await call_mcp(user_id, "add_to_cart", {"dish_id": item["dish_id"], "qty": 0})
+    for item in allowed:
+        arguments = {"dish_id": item["dish_id"], "qty": item["qty"], "exclude_allergens": excluded}
+        cart = await call_mcp(user_id, "add_to_cart", arguments)
+    result = {"restaurant": clean(usual["restaurant"]), **_cart_for_model(cart, session)}
+    return {**result, "left_out": missing} if missing else result
+
+
 async def _run_tool(user_id: str, name: str, arguments: dict[str, Any], session: Conversation) -> dict[str, Any]:
     """Run a tool the model asked for, adding the limits the user stated in this chat."""
     excluded = json_list(session.exclude_allergens_json)
-    if name in {"search_restaurants", "get_menu", "add_to_cart"}:
+    if name in {"search_restaurants", "get_menu", "get_usual", "reorder_usual", "add_to_cart"}:
         requested = arguments.get("exclude_allergens")
         requested = [str(item) for item in requested] if isinstance(requested, list) else []
         arguments = {**arguments, "exclude_allergens": sorted({*requested, *excluded})}
@@ -352,18 +388,22 @@ async def _run_tool(user_id: str, name: str, arguments: dict[str, Any], session:
         for dish in result["dishes"]:
             dish["allowed"] = dish["allowed"] and dish["id"] not in blocked
         return compact_menu(result)
+    if name in {"get_usual", "reorder_usual"}:
+        latest = arguments.pop("which", None) == "last"
+        result = await call_mcp(user_id, "get_usual", arguments)
+        items = [item for usual in result["usuals"] for item in usual["items"]]
+        blocked = await _in_db(lambda db: _breaks_chat_limits(db, session, [item["dish_id"] for item in items]))
+        for item in items:
+            item["allowed"] = item["allowed"] and item["dish_id"] not in blocked
+        if name == "reorder_usual" and result["usuals"]:
+            return await _reorder(user_id, result["usuals"], latest, arguments["exclude_allergens"], session)
+        return compact_usual(result, arguments.get("restaurant"))
     if name == "add_to_cart":
         dish_id = str(arguments.get("dish_id"))
         removing = str(arguments.get("qty")) == "0"
         if not removing and await _in_db(lambda db: _breaks_chat_limits(db, session, [dish_id])):
             raise ToolFailure("CHAT_LIMIT_BLOCKED", "This dish breaks a diet or allergen limit the user set in chat.")
-        result = compact_cart(await call_mcp(user_id, name, arguments))
-        if session.max_total is not None and result["total"] > session.max_total:
-            result["warnings"] = [
-                *result["warnings"],
-                "Over the user's limit of ₹{}. Reduce it before previewing.".format(session.max_total),
-            ]
-        return result
+        return _cart_for_model(await call_mcp(user_id, name, arguments), session)
     result = await call_mcp(user_id, name, arguments)
     return compact_order(result) if name == "track_order" else compact_cart(result)
 
@@ -456,6 +496,7 @@ async def _respond(user_id: str, chat_id: str, text: str, llm: LLM) -> AsyncIter
     ]
     steps: list[dict[str, Any]] = []
     reply = ""
+    left_out: list[str] = []
     approval: Event | None = None
     try:
         while not reply:
@@ -498,18 +539,19 @@ async def _respond(user_id: str, chat_id: str, text: str, llm: LLM) -> AsyncIter
                     arguments = _parse_arguments(call)
                     yield {"type": "tool_start", "name": call.name, "arguments": arguments}
                     if call.name == "preview_order":
-                        reply, approval = await _ask_to_order(user_id, chat_id)
+                        reply, approval = await _ask_to_order(user_id, chat_id, left_out)
                         output: dict[str, Any] = {"status": "shown to the user"}
                     elif call.name == "cancel_order":
                         reply, approval = await _ask_to_cancel(user_id, chat_id, str(arguments.get("order_id") or ""))
                         output = {"status": "asked the user to confirm"}
                     else:
                         output = await _run_tool(user_id, call.name, arguments, session)
+                        left_out = output.get("left_out", left_out)
                     ok = True
                 except ToolFailure as failure:
                     output, ok = failure.as_result(), False
                 yield {"type": "tool_end", "name": clean(call.name), "ok": ok, "result": output}
-                if ok and call.name == "add_to_cart":
+                if ok and call.name in {"add_to_cart", "reorder_usual"}:
                     yield {"type": "cart", "cart": await call_mcp(user_id, "view_cart")}
                 outputs.append((call, arguments, output))
             steps.append(
