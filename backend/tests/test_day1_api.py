@@ -4,9 +4,9 @@ from conftest import signup
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app import api as api_module
 from app.auth import decode_token
 from app.models import Confirmation
+from app.rate_limit import eval_token_limiter
 
 
 def test_signup_login_refresh_and_eval_token(client: TestClient) -> None:
@@ -158,8 +158,7 @@ def test_expired_preview_is_rejected_and_order_can_be_cancelled(client: TestClie
 
 
 def test_eval_token_endpoint_limits_requests_by_ip(client: TestClient, monkeypatch) -> None:
-    api_module._eval_requests.clear()
-    monkeypatch.setattr(api_module, "_EVAL_RATE_LIMIT", 1)
+    monkeypatch.setattr(eval_token_limiter, "limit", 1)
     payload = {"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500}
     assert client.post("/api/eval/token", json=payload).status_code == 200
     limited = client.post("/api/eval/token", json=payload)

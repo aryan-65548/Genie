@@ -1,24 +1,32 @@
-from collections.abc import Iterator
+import json
+import os
+from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import List, Optional
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from app.db import Base, get_db
+from app import rate_limit
+from app.db import Base, SessionLocal, _database_url, get_db
 from app.main import create_app
 from app.models import Dish, Restaurant
 
 
 @pytest.fixture
-def client() -> Iterator[TestClient]:
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
+def client(tmp_path: Path) -> Iterator[TestClient]:
+    # TEST_DATABASE_URL must name a disposable database: its tables are dropped after every test.
+    test_url = os.environ.get("TEST_DATABASE_URL")
+    if test_url:
+        engine = create_engine(_database_url(test_url))
+    else:
+        # A file, unlike a shared in-memory connection, lets simultaneous requests behave as they really do.
+        engine = create_engine("sqlite:///{}".format(tmp_path / "test.db"), connect_args={"check_same_thread": False})
+    for limiter in vars(rate_limit).values():
+        if isinstance(limiter, rate_limit.RateLimiter):
+            limiter.clear()
     session_factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     Base.metadata.create_all(engine)
 
@@ -100,6 +108,9 @@ def client() -> Iterator[TestClient]:
             ]
         )
 
+    # MCP tools and the agent open their own sessions, so point those at the test database too.
+    original_bind = SessionLocal.kw["bind"]
+    SessionLocal.configure(bind=engine)
     app = create_app()
     app.state.session_factory = session_factory
 
@@ -114,8 +125,42 @@ def client() -> Iterator[TestClient]:
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+    SessionLocal.configure(bind=original_bind)
     Base.metadata.drop_all(engine)
     engine.dispose()
+
+
+@pytest.fixture
+def mcp_call(client: TestClient) -> Callable[..., dict]:
+    """Call an MCP tool over HTTP."""
+
+    def call(token: str, name: str, **arguments: object) -> dict:
+        response = client.post(
+            "/mcp",
+            headers={
+                "Authorization": "Bearer " + token,
+                "Accept": "application/json, text/event-stream",
+                "MCP-Protocol-Version": "2025-11-25",
+            },
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments},
+            },
+        )
+        assert response.status_code == 200, response.text
+        data = next(line.removeprefix("data: ") for line in response.text.splitlines() if line.startswith("data: "))
+        return json.loads(data)["result"]
+
+    return call
+
+
+def eval_token(client: TestClient, **profile: object) -> str:
+    payload = {"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500, **profile}
+    response = client.post("/api/eval/token", json=payload)
+    assert response.status_code == 200, response.text
+    return response.json()["token"]
 
 
 def signup(
