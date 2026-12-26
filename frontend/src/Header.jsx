@@ -72,6 +72,9 @@ export function Header({ page, query, profile, count, onSearch, onEditProfile, o
           {count > 0 && <b className="badge">{count}</b>}
         </a>
       </nav>
+      <button className="connect-button" onClick={onConnect}>
+        Connect Claude
+      </button>
       <details className="account" ref={menu}>
         <summary aria-label="Your account">
           <Icon name="user" />
@@ -82,7 +85,6 @@ export function Header({ page, query, profile, count, onSearch, onEditProfile, o
           <a href="#/history" onClick={pick()}>
             Past chats
           </a>
-          <button onClick={pick(onConnect)}>Connect Claude</button>
           <button onClick={pick(onSignOut)}>Sign out</button>
         </div>
       </details>

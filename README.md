@@ -77,7 +77,7 @@ curl -X POST http://localhost:8000/api/eval/token \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-The token belongs to a new, isolated test user and expires after seven days. To use a real account instead, choose **Connect Claude** in the web app's account menu, or call `POST /api/mcp/token` with a web token; the assistant then shares that account's profile, cart, and orders. Signing out revokes it. Any Streamable HTTP client can use it. Replace `YOUR_TOKEN` below, and `http://localhost:8000` once deployed.
+The token belongs to a new, isolated test user and expires after seven days. To use a real account instead, choose **Connect Claude** at the top of the web app, or call `POST /api/mcp/token` with a web token; the assistant then shares that account's profile, cart, and orders. Signing out revokes it. Any Streamable HTTP client can use it. Replace `YOUR_TOKEN` below, and `http://localhost:8000` once deployed.
 
 **MCP Inspector**
 
