@@ -37,6 +37,12 @@ def verify_password(password: str, encoded: str) -> bool:
         return False
 
 
+# Checked when the email is unknown, so that login takes as long either way and doesn't reveal who has an account.
+NO_USER_HASH = "pbkdf2_sha256${}$never-matches".format(_b64(bytes(16)))
+# For accounts that must never be able to log in with a password.
+UNUSABLE_HASH = "!"
+
+
 def create_token(user: User, audience: str = "mcp") -> str:
     settings = get_settings()
     ttl = (
@@ -70,7 +76,7 @@ def decode_token(token: str, audience: Optional[str] = None) -> dict[str, Any]:
     try:
         header_part, payload_part, signature_part = token.split(".")
         header = json.loads(base64.urlsafe_b64decode(header_part + "=" * (-len(header_part) % 4)))
-        if header.get("alg") != "HS256":
+        if not isinstance(header, dict) or header.get("alg") != "HS256":
             raise ValueError("unsupported algorithm")
         signing_input = "{}.{}".format(header_part, payload_part)
         expected = _b64(hmac.new(settings.jwt_secret.encode(), signing_input.encode(), hashlib.sha256).digest())

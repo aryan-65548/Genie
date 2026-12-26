@@ -3,8 +3,11 @@ import json
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import inspect, select
+from sqlalchemy.orm import Session
+
 from app.config import get_settings
-from app.db import Base, SessionLocal, engine
+from app.db import SessionLocal, engine
 from app.models import Dish, Restaurant
 
 
@@ -96,7 +99,20 @@ def load_dataset(data_dir: Path) -> tuple[list[dict], list[dict]]:
     return _records(restaurant_file), _records(dish_file)
 
 
+def _upsert(db: Session, model: type[Restaurant] | type[Dish], rows: list) -> None:
+    # Load existing rows in one query: a lookup per row is very slow against a remote database.
+    existing = {row.id: row for row in db.scalars(select(model))}
+    for row in rows:
+        if row.id in existing:
+            db.merge(row)
+        else:
+            db.add(row)
+    db.flush()
+
+
 def seed(data_dir: Path) -> tuple[int, int]:
+    if not inspect(engine).has_table(Restaurant.__tablename__):
+        raise SystemExit("The database has no tables yet. Run `alembic upgrade head` first, then seed again.")
     restaurant_rows, dish_rows = load_dataset(data_dir)
     restaurants = []
     for row in restaurant_rows:
@@ -145,14 +161,10 @@ def seed(data_dir: Path) -> tuple[int, int]:
                 rating=_float(_pick(row, "rating")),
             )
         )
-    Base.metadata.create_all(bind=engine)
     with SessionLocal.begin() as db:
         # Merge by dataset id so rerunning a seed updates records without deleting users' orders.
-        for restaurant in restaurants:
-            db.merge(restaurant)
-        db.flush()
-        for dish in dishes:
-            db.merge(dish)
+        _upsert(db, Restaurant, restaurants)
+        _upsert(db, Dish, dishes)
     return len(restaurants), len(dishes)
 
 

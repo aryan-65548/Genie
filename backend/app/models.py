@@ -68,6 +68,8 @@ class Cart(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     restaurant_id: Mapped[Optional[str]] = mapped_column(ForeignKey("restaurants.id"), nullable=True)
     version: Mapped[int] = mapped_column(Integer, default=0)
+    exclude_allergens_json: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    max_total: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     items: Mapped[list["CartItem"]] = relationship(cascade="all, delete-orphan")
 
 
@@ -114,3 +116,45 @@ class Confirmation(Base):
     total: Mapped[int] = mapped_column(Integer)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class Conversation(Base):
+    """One saved chat, with the limits the user stated in it and the one approval the app is waiting for."""
+
+    __tablename__ = "conversations"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(80), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    exclude_allergens_json: Mapped[str] = mapped_column(Text, default="[]")
+    diet: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    max_total: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    pending_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class ChatTurn(Base):
+    __tablename__ = "chat_turns"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"), index=True)
+    user_text: Mapped[str] = mapped_column(Text)
+    reply: Mapped[str] = mapped_column(Text)
+    steps_json: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class Payment(Base):
+    """An online payment. status is CREATED, PAID, REFUND_DUE or REFUNDED; the snapshot is what was paid for."""
+
+    __tablename__ = "payments"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    gateway_order_id: Mapped[str] = mapped_column(String(64), unique=True)
+    gateway_payment_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    amount: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20))
+    snapshot_json: Mapped[str] = mapped_column(Text)
+    order_id: Mapped[Optional[str]] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
