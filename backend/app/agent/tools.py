@@ -41,8 +41,8 @@ MODEL_TOOLS = [
         "Search restaurants and dishes in the user's city. Profile diet and allergens are already applied.",
         query={
             "type": "string",
-            "description": "Words from a dish, cuisine or restaurant name, in English, e.g. 'paneer biryani'. Leave out "
-            "for a general request, and never put words like spicy, veg or cheap here",
+            "description": "Words from a dish, cuisine or restaurant name, in English, e.g. 'paneer biryani'; 'light' "
+            "and 'dessert' also work. Leave out for a general request, and never put words like spicy, veg or cheap here",
         },
         veg={"type": "boolean", "description": "True for vegetarian dishes only; otherwise leave out"},
         max_price={"type": "integer", "description": "Per dish, in rupees"},
@@ -142,7 +142,15 @@ def _dish(dish: dict[str, Any]) -> dict[str, Any]:
 _DIET_WORDS = {"veg", "vegetarian"}
 _SPICY_WORDS = {"spicy", "teekha", "tikha"}
 _MILD_WORDS = {"mild"}
-_VAGUE_WORDS = {"food", "dish", "dishes", "something", "anything", "meal", "lunch", "dinner", "cheap", "tasty", "best"}
+_VAGUE_WORDS = {"food", "dish", "dishes", "something", "anything", "cheap", "tasty", "best", "quick", "fast"}
+_VAGUE_WORDS |= {"meal", "breakfast", "lunch", "dinner", "snack", "snacks"}
+# Kinds of food that no dish is named after, with the names to look for instead.
+_LIGHT = ["salad", "sprouts", "idli", "khichdi", "upma"]
+_SWEET = ["desserts"]
+KINDS = {
+    **dict.fromkeys(("light", "healthy", "halka"), _LIGHT),
+    **dict.fromkeys(("sweet", "sweets", "dessert", "meetha", "mithai"), _SWEET),
+}
 
 
 def tidy_search(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -166,6 +174,17 @@ def tidy_search(arguments: dict[str, Any]) -> dict[str, Any]:
         # "False" would hide every vegetarian dish, which is rarely what a non-vegetarian means.
         tidied.pop("veg", None)
     return {**tidied, "query": " ".join(kept)} if kept else tidied
+
+
+def merge_searches(results: list[dict[str, Any]]) -> dict[str, Any]:
+    """Join searches for several names into one, best rated restaurants first."""
+    rows: dict[str, dict[str, Any]] = {}
+    for result in results:
+        for row in result["restaurants"]:
+            known = rows.setdefault(row["id"], {**row, "matching_dishes": []})
+            ids = {dish["id"] for dish in known["matching_dishes"]}
+            known["matching_dishes"] += [dish for dish in row["matching_dishes"] if dish["id"] not in ids]
+    return {**results[0], "restaurants": sorted(rows.values(), key=lambda row: -row["rating"])}
 
 
 def compact_search(result: dict[str, Any]) -> dict[str, Any]:

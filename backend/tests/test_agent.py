@@ -440,11 +440,25 @@ def test_model_is_told_how_to_switch_restaurants(start, client: TestClient) -> N
         ({"query": "mild paneer dish"}, {"max_spice": 2, "query": "paneer"}),
         ({"query": "spicy curry", "max_spice": 3}, {"max_spice": 3, "query": "curry"}),
         ({"query": "Spice House 7", "veg": False}, {"query": "Spice House 7"}),
+        ({"query": "light dinner", "max_eta": 30}, {"max_eta": 30, "query": "light"}),
         ({}, {}),
     ],
 )
 def test_descriptions_in_a_search_become_filters(given: dict, expected: dict) -> None:
     assert tidy_search(given) == expected
+
+
+def test_light_food_is_found_though_no_dish_has_that_name(start, client: TestClient) -> None:
+    chat = start(diet="nonveg")
+    search = [("search_restaurants", {"query": "light dinner"})]
+    result = [event["result"] for event in chat.say("light dinner", search, "Here.") if event["type"] == "tool_end"][0]
+    assert "Plain Dosa" in json.dumps(result) and "Chicken Curry" not in json.dumps(result)
+    assert "milder" in result["hint"]
+    with client.app.state.session_factory.begin() as db:
+        db.get(Dish, "D0002").name = "Chicken Salad"
+    result = [event["result"] for event in chat.say("light dinner", search, "Here.") if event["type"] == "tool_end"][0]
+    assert "Chicken Salad" in json.dumps(result) and "Plain Dosa" not in json.dumps(result)
+    assert "hint" not in result
 
 
 def test_model_is_not_distracted_by_the_default_budget(start) -> None:

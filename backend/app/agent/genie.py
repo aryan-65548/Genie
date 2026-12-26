@@ -22,6 +22,7 @@ from app.agent.limits import stated_limits
 from app.agent.llm import LLM, LLMError, LLMResult, ToolCall
 from app.agent.tools import (
     ALLOWED_ARGUMENTS,
+    KINDS,
     MODEL_TOOLS,
     ToolFailure,
     call_mcp,
@@ -31,6 +32,7 @@ from app.agent.tools import (
     compact_order,
     compact_search,
     compact_usual,
+    merge_searches,
     tidy_search,
 )
 from app.auth import new_user_id
@@ -360,6 +362,20 @@ async def _reorder(
     return {**result, "left_out": missing} if missing else result
 
 
+async def _search(user_id: str, arguments: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """Search by name, or by the dishes that a word such as "light" stands for."""
+    kind = str(arguments.get("query") or "").lower()
+    if kind not in KINDS:
+        return await call_mcp(user_id, "search_restaurants", arguments), ""
+    found = [await call_mcp(user_id, "search_restaurants", {**arguments, "query": name}) for name in KINDS[kind]]
+    result = merge_searches(found)
+    if result["restaurants"] or KINDS[kind] != KINDS["light"]:
+        return result, ""
+    others = {key: value for key, value in arguments.items() if key != "query"}
+    result = await call_mcp(user_id, "search_restaurants", {"max_spice": 2, **others})
+    return result, "Nothing especially light fits, so these are the milder dishes that do. Tell the user that."
+
+
 async def _run_tool(user_id: str, name: str, arguments: dict[str, Any], session: Conversation) -> dict[str, Any]:
     """Run a tool the model asked for, adding the limits the user stated in this chat."""
     excluded = json_list(session.exclude_allergens_json)
@@ -371,7 +387,7 @@ async def _run_tool(user_id: str, name: str, arguments: dict[str, Any], session:
         arguments = tidy_search(arguments)
         if session.diet:
             arguments["veg"] = True
-        result = await call_mcp(user_id, name, arguments)
+        result, hint = await _search(user_id, arguments)
         ids = [dish["id"] for row in result["restaurants"] for dish in row["matching_dishes"]]
         blocked = await _in_db(lambda db: _breaks_chat_limits(db, session, ids))
         for row in result["restaurants"]:
@@ -379,7 +395,9 @@ async def _run_tool(user_id: str, name: str, arguments: dict[str, Any], session:
         result["restaurants"] = [row for row in result["restaurants"] if row["matching_dishes"]]
         compact = compact_search(result)
         if not compact["restaurants"] and arguments.get("query"):
-            compact["hint"] = "No name matches this query. If it held anything but a name, search again without it."
+            hint = "No name matches this query. If it held anything but a name, search again without it."
+        if hint:
+            compact["hint"] = hint
         return compact
     if name == "get_menu":
         result = await call_mcp(user_id, name, arguments)
