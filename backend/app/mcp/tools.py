@@ -219,6 +219,16 @@ def _as_tool_error(exc: HTTPException) -> ToolError:
     return ToolError(json.dumps(payload, ensure_ascii=False))
 
 
+ExcludeAllergens = Annotated[
+    Optional[List[str]],
+    Field(
+        max_length=30,
+        description="Allergens the user mentions in conversation, e.g. ['peanut'] for 'no peanuts'. Pass them on every "
+        "call. Those in their profile are always applied.",
+    ),
+]
+
+
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 def search_restaurants(
     query: Annotated[
@@ -227,12 +237,12 @@ def search_restaurants(
     ] = None,
     cuisine: Annotated[Optional[str], Field(max_length=80)] = None,
     veg: Optional[bool] = None,
-    max_price: Annotated[Optional[int], Field(ge=0, le=100000)] = None,
+    max_price: Annotated[Optional[int], Field(ge=0, le=100000, description="Per dish, in rupees.")] = None,
     min_rating: Annotated[Optional[float], Field(ge=0, le=5)] = None,
     max_eta: Annotated[Optional[int], Field(ge=1, le=300)] = None,
     min_spice: Annotated[Optional[int], Field(ge=0, le=5)] = None,
     max_spice: Annotated[Optional[int], Field(ge=0, le=5)] = None,
-    exclude_allergens: Annotated[Optional[List[str]], Field(max_length=30)] = None,
+    exclude_allergens: ExcludeAllergens = None,
 ) -> SearchRestaurantsOutput:
     """Find restaurants and matching dishes in the authenticated user's city."""
     try:
@@ -272,7 +282,7 @@ def search_restaurants(
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 def get_menu(
     restaurant_id: Annotated[str, Field(min_length=1, max_length=40)],
-    exclude_allergens: Annotated[Optional[List[str]], Field(max_length=30)] = None,
+    exclude_allergens: ExcludeAllergens = None,
 ) -> GetMenuOutput:
     """Return a restaurant menu with per-dish diet and allergen eligibility."""
     try:
@@ -289,7 +299,7 @@ def get_usual(
     restaurant: Annotated[
         Optional[str], Field(max_length=120, description="Only orders from a restaurant with this name.")
     ] = None,
-    exclude_allergens: Annotated[Optional[List[str]], Field(max_length=30)] = None,
+    exclude_allergens: ExcludeAllergens = None,
 ) -> GetUsualOutput:
     """Return what the authenticated user has ordered before, most often first, with today's prices.
     The latest order is always included.
@@ -306,8 +316,16 @@ def add_to_cart(
     dish_id: Annotated[str, Field(min_length=1, max_length=40)],
     qty: Annotated[int, Field(ge=0, le=50, description="Set to zero to remove this dish.")],
     replace_cart: bool = False,
-    exclude_allergens: Annotated[Optional[List[str]], Field(max_length=30)] = None,
-    max_total: Annotated[Optional[int], Field(ge=1, le=100000)] = None,
+    exclude_allergens: ExcludeAllergens = None,
+    max_total: Annotated[
+        Optional[int],
+        Field(
+            ge=1,
+            le=100000,
+            description="Limit for the whole order in rupees, whenever the user states one, e.g. 300 for 'under 300'. "
+            "It stays with the cart, and checkout refuses a higher total.",
+        ),
+    ] = None,
 ) -> CartOutput:
     """Add or update a dish quantity in the authenticated user's cart."""
     try:
@@ -348,6 +366,7 @@ def preview_order(large_order_ack: Optional[str] = None) -> PreviewOrderOutput:
 
     Show the items, total, and warnings to the user, then wait for their explicit yes. Orders above ₹2,000 first
     return large_order_ack instead: ask the user to approve the large total before calling again with it.
+    If budget_warning is true, tell the user the total is above their usual budget.
     """
     try:
         args = PreviewOrderInput(large_order_ack=large_order_ack)

@@ -1,5 +1,6 @@
 import json
 
+from conftest import eval_token
 from fastapi.testclient import TestClient
 
 from app.db import SessionLocal, engine
@@ -132,3 +133,20 @@ def test_mcp_registers_the_required_typed_tools() -> None:
     assert max_price_schema["type"] == "integer"
     assert max_price_schema["minimum"] == 0
     assert max_price_schema["maximum"] == 100000
+
+
+def test_assistants_are_told_to_pass_on_what_the_user_says(client: TestClient) -> None:
+    headers = {
+        "Authorization": "Bearer " + eval_token(client),
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2025-06-18",
+    }
+
+    def ask(method: str, **params) -> str:
+        body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+        return client.post("/mcp", headers=headers, json=body).text
+
+    hello = ask("initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "t", "version": "1"})
+    assert "wait for a clear yes" in hello
+    tools = ask("tools/list")
+    assert "Allergens the user mentions" in tools and "Limit for the whole order" in tools
