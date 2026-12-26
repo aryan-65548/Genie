@@ -1,13 +1,23 @@
+# Render deletes a free database 30 days after creating it.
+databases:
+  - name: twiggy-genie-db
+    plan: free
+    region: singapore
+    ipAllowList: [] # Only the web service can reach it.
+
 services:
   - type: web
     name: twiggy-genie
     runtime: docker
     plan: free
+    region: singapore
     # Migrations and seeding run when the container starts, because the free plan has no pre-deploy step.
     healthCheckPath: /health
     envVars:
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: twiggy-genie-db
+          property: connectionString
       - key: JWT_SECRET
         generateValue: true
       - key: GROQ_API_KEY

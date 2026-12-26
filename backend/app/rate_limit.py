@@ -57,5 +57,6 @@ login_limiter = RateLimiter(10, 300, "Too many login attempts. Try again in a fe
 signup_limiter = RateLimiter(10, 900, "Too many signups from this network. Try again in a few minutes.")
 chat_limiter = RateLimiter(10, 60, "You're sending messages too quickly. Try again in a minute.")
 chat_daily_limiter = RateLimiter(100, 86400, "You've reached today's chat limit. Try again tomorrow.")
+register_limiter = RateLimiter(60, 600, "Too many apps are connecting from this network. Try again shortly.")
 # A higher ceiling per account slows guessing that is spread over many addresses.
 login_account_limiter = RateLimiter(50, 300, "Too many login attempts. Try again in a few minutes.")

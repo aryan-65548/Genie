@@ -44,6 +44,7 @@ Install dev tools with `python -m pip install -r requirements-dev.txt`. Run the 
 - `POST /auth/signup`, `POST /auth/login` — return a web token and the profile (`name` is optional at signup)
 - `POST /auth/refresh`, `POST /auth/logout`
 - `GET/PUT /api/profile`
+- `GET /api/connections`, `DELETE /api/connections/{id}` — list and disconnect connected assistants
 - `POST /api/mcp/token` — returns a 7-day MCP token for the signed-in user
 - `POST /api/eval/token` — creates a fresh eval user and returns an MCP-audience bearer token
 - `GET /api/restaurants` — query filters: `q`, `cuisine`, `veg`, `max_price`, `min_rating`, `max_eta`
@@ -67,6 +68,14 @@ The order simulator advances from stored timestamps when an order is read. It do
 
 The official MCP Python SDK serves Streamable HTTP at `/mcp`. Every request needs the `Bearer` token returned by `POST /api/eval/token` or a token with the MCP audience. The server checks the token signature, expiry, user, and token version, then scopes each tool call to that user. On Render the server accepts its assigned hostname automatically; elsewhere, or with a custom domain, set `PUBLIC_HOSTNAME` to the API's public host. Set `FRONTEND_ORIGIN` to the browser app origin when deploying.
 
+**Connect Claude without a key.** Once the server is online over HTTPS:
+
+1. In Claude, open [Connectors](https://claude.ai/customize/connectors), choose **Add**, then **Add custom connector**.
+2. Paste `https://YOUR-HOST/mcp`, then choose **Connect**.
+3. Sign in to Twiggy, or create an account, and choose **Allow**.
+
+Claude then uses that account's profile, cart, and orders until it is disconnected under **Connect Claude** in the web app. This is OAuth 2.1 with PKCE, dynamic client registration, and rotating refresh tokens, so other MCP clients that support it can connect the same way. Apps that need a key can use `POST /api/mcp/token` with a web token; that key lasts seven days and stops working on sign-out.
+
 Available tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`. A ninth, `get_usual`, is read-only and returns the user's past orders with today's prices. Restaurant and menu results omit free text descriptions; tool args and results use typed schemas. Cart additions and checkout recheck the user's diet, allergen profile, restaurant availability, and saved cart limits. Those limits are cleared once the order is placed. `place_order` accepts only a valid, unexpired confirmation returned by `preview_order`.
 
 For a quick local token, start the API, then run:
@@ -77,7 +86,7 @@ curl -X POST http://localhost:8000/api/eval/token \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-The token belongs to a new, isolated test user and expires after seven days. To use a real account instead, choose **Connect Claude** at the top of the web app, or call `POST /api/mcp/token` with a web token; the assistant then shares that account's profile, cart, and orders. Signing out revokes it. Any Streamable HTTP client can use it. Replace `YOUR_TOKEN` below, and `http://localhost:8000` once deployed.
+The token belongs to a new, isolated test user and expires after seven days. To use a real account instead, sign in as described next. Any Streamable HTTP client can use it. Replace `YOUR_TOKEN` below, and `http://localhost:8000` once deployed.
 
 **MCP Inspector**
 
@@ -144,7 +153,7 @@ cd backend
 uv pip compile pyproject.toml --universal --python-version 3.11 --generate-hashes -o requirements.lock
 ```
 
-`render.yaml` runs that image on Render's free plan. It needs `DATABASE_URL` for a PostgreSQL database.
+`render.yaml` runs that image on Render's free plan with a free PostgreSQL database. In Render, choose **New**, **Blueprint**, pick this repository, and enter `GROQ_API_KEY` when asked. Render deletes a free database after 30 days, so use another host for anything longer. A free service also sleeps after 15 idle minutes and takes about a minute to wake; an uptime monitor calling `/health` every few minutes keeps it awake.
 
 Run one process and one instance. Rate limits and the rule that Genie answers one message at a time per user are kept in memory; more instances would need a shared store such as Redis.
 

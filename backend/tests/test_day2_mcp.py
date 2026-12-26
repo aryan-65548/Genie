@@ -37,7 +37,8 @@ def test_mcp_endpoint_requires_a_user_bearer_token(client: TestClient) -> None:
     )
 
     assert response.status_code == 401
-    assert response.headers["www-authenticate"] == "Bearer"
+    metadata = "http://localhost:8000/.well-known/oauth-protected-resource/mcp"
+    assert response.headers["www-authenticate"] == 'Bearer resource_metadata="{}"'.format(metadata)
     assert invalid_token_response.status_code == 401
     assert 'error="invalid_token"' in invalid_token_response.headers["www-authenticate"]
 

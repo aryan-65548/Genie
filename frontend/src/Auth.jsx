@@ -3,7 +3,7 @@ import { api } from './api.js'
 import Plate from './Plate.jsx'
 import ProfileFields, { NameField, NEW_PROFILE } from './ProfileFields.jsx'
 
-export default function Auth({ onSignedIn, notice }) {
+export default function Auth({ onSignedIn, notice, connecting }) {
   const [mode, setMode] = useState('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -36,6 +36,7 @@ export default function Auth({ onSignedIn, notice }) {
       <section className="auth-side">
         <form className="auth-form" onSubmit={submit}>
           <h1>{joining ? 'Create your account' : 'Welcome back'}</h1>
+          {connecting && <p>{joining ? 'Create an account' : 'Sign in'} to connect your assistant to Twiggy.</p>}
           {joining && <NameField value={profile.name} onChange={(name) => setProfile({ ...profile, name })} />}
           <label className="field">
             Email

@@ -32,6 +32,15 @@ class Settings(BaseSettings):
     # Online payment. Only Razorpay test keys (rzp_test_...) are accepted.
     razorpay_key_id: str = ""
     razorpay_key_secret: str = ""
+
+    @property
+    def public_url(self) -> str:
+        """Where people and assistants reach this server. A hostname set by hand wins over Render's own."""
+        local = type(self).model_fields["public_hostname"].default
+        host = self.public_hostname if self.public_hostname != local else self.render_external_hostname or local
+        scheme = "http" if host.split(":")[0] in {"localhost", "127.0.0.1"} else "https"
+        return "{}://{}".format(scheme, host)
+
     model_config = SettingsConfigDict(
         env_file=(_BACKEND.parent / ".env", _BACKEND / ".env"), env_file_encoding="utf-8", extra="ignore"
     )

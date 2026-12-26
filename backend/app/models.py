@@ -119,6 +119,30 @@ class Confirmation(Base):
     used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
+class OAuthClient(Base):
+    """An app that asked to connect, such as Claude. Registering gives it access to nothing."""
+
+    __tablename__ = "oauth_clients"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    info_json: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class OAuthGrant(Base):
+    """One user's permission for one app. The secret is a one-time code first, then the current refresh token."""
+
+    __tablename__ = "oauth_grants"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    client_id: Mapped[str] = mapped_column(ForeignKey("oauth_clients.id", ondelete="CASCADE"), index=True)
+    app_name: Mapped[str] = mapped_column(String(60))
+    secret_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    request_json: Mapped[str] = mapped_column(Text)
+    connected: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+
+
 class Conversation(Base):
     """One saved chat, with the limits the user stated in it and the one approval the app is waiting for."""
 

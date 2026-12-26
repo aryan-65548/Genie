@@ -10,7 +10,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.auth import decode_token
 from app.db import SessionLocal
-from app.models import User
+from app.models import OAuthGrant, User
 
 _current_user_id: ContextVar[Optional[str]] = ContextVar("twiggy_mcp_user_id", default=None)
 
@@ -35,6 +35,12 @@ def mcp_user(user_id: str) -> Iterator[None]:
 def _user_for_token(token: str) -> str:
     claims = decode_token(token, audience="mcp")
     with SessionLocal() as db:
+        if "gid" in claims:
+            # Connected with the sign-in page: it lasts until disconnected, even if the website is signed out.
+            grant = db.get(OAuthGrant, claims["gid"])
+            if not grant or grant.user_id != claims.get("sub"):
+                raise HTTPException(status_code=401, detail="Disconnected")
+            return grant.user_id
         user = db.get(User, claims.get("sub"))
         if not user or user.token_version != claims.get("ver"):
             raise HTTPException(status_code=401, detail="Token revoked")
@@ -44,8 +50,10 @@ def _user_for_token(token: str) -> str:
 class MCPBearerAuthMiddleware:
     """Validate Twiggy bearer tokens and scope the MCP call to one user."""
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, resource_metadata: str) -> None:
         self.app = app
+        # Tells an assistant where to send its user to sign in.
+        self.challenge = 'Bearer resource_metadata="{}"'.format(resource_metadata)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -58,7 +66,7 @@ class MCPBearerAuthMiddleware:
             await JSONResponse(
                 {"error": "unauthorized", "message": "Bearer token required"},
                 status_code=401,
-                headers={"WWW-Authenticate": "Bearer"},
+                headers={"WWW-Authenticate": self.challenge},
             )(scope, receive, send)
             return
 
@@ -69,7 +77,7 @@ class MCPBearerAuthMiddleware:
             await JSONResponse(
                 {"error": "unauthorized", "message": "Invalid or expired bearer token"},
                 status_code=401,
-                headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+                headers={"WWW-Authenticate": self.challenge + ', error="invalid_token"'},
             )(scope, receive, send)
             return
 

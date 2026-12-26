@@ -36,6 +36,7 @@ from app.domain import (
     set_default_location,
     usual_orders,
 )
+from app.mcp.oauth import decide_request, describe_request, disconnect, list_connections
 from app.models import ChatTurn, Confirmation, Conversation, Order, Profile, User
 from app.payments import complete_payment, payments_enabled, recover_payments, start_payment
 from app.rate_limit import (
@@ -50,6 +51,8 @@ from app.rate_limit import (
 from app.schemas import (
     AddCartInput,
     ChatInput,
+    ConnectDecision,
+    ConnectRequest,
     LoginInput,
     PlaceOrderInput,
     PreviewOrderInput,
@@ -192,6 +195,34 @@ def update_profile(
 def mcp_token(user: User = Depends(get_current_user)) -> dict:
     """A key that lets an assistant such as Claude act as this user. Signing out revokes it."""
     return {"token": create_token(user, "mcp"), "expires_in": get_settings().jwt_ttl_seconds}
+
+
+@router.post("/api/connections/request")
+def connection_request(
+    payload: ConnectRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+) -> dict:
+    """What an assistant is asking for, shown before the user decides."""
+    return describe_request(db, payload.request)
+
+
+@router.post("/api/connections/decision")
+def connection_decision(
+    payload: ConnectDecision, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+) -> dict:
+    return {"redirect_to": decide_request(db, user, payload.request, payload.allow)}
+
+
+@router.get("/api/connections")
+def connections(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> list[dict]:
+    return list_connections(db, user)
+
+
+@router.delete("/api/connections/{connection_id}", status_code=204)
+def delete_connection(
+    connection_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+) -> Response:
+    disconnect(db, user, connection_id)
+    return Response(status_code=204)
 
 
 @router.post("/api/eval/token")

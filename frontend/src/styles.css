@@ -345,8 +345,19 @@ p.cancel { color: var(--muted); }
 dialog { width: min(34rem, calc(100vw - 2rem)); border: 0; border-radius: 18px; padding: 1.6rem; color: inherit; background: var(--page); }
 dialog::backdrop { background: #0a2414b3; }
 dialog form, .connect { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
-.connect ol { list-style: decimal; padding-left: 1.3rem; display: grid; gap: 0.4rem; }
-.connect pre { max-height: 12rem; overflow: auto; padding: 0.9rem; border-radius: 12px; background: var(--paper); border: 1.5px solid var(--line); font-size: 0.85rem; }
+.connect ol { list-style: decimal; padding-left: 1.3rem; display: grid; gap: 0.9rem; }
+.connect summary { cursor: pointer; font-weight: 600; width: fit-content; }
+.connect details[open] { display: grid; gap: 0.6rem; justify-items: start; }
+.copy { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.4rem; }
+.copy code { flex: 1 1 14rem; padding: 0.65rem 0.9rem; border-radius: 12px; background: var(--paper); border: 1.5px solid var(--line); overflow-wrap: anywhere; }
+.connections li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.6rem 0; border-top: 1.5px solid var(--line); }
+.connections span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.connections small { color: var(--muted); }
+.consent { max-width: 34rem; min-height: 100dvh; margin: 0 auto; padding: 2rem 1.3rem 3rem; display: grid; align-content: center; justify-items: start; gap: 1rem; overflow-wrap: anywhere; }
+.consent .plate { width: 130px; }
+.consent .ink path, .consent .spoon { stroke: var(--ink); }
+.consent .plate-shadow { opacity: 0.12; }
+.consent ul { list-style: disc; padding-left: 1.3rem; }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .card .food svg, .cuisines .food svg { transition: transform 0.25s ease-out; }

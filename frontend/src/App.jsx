@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, refresh, setToken, whenSignedOut } from './api.js'
 import Auth from './Auth.jsx'
+import Consent, { pendingRequest } from './Consent.jsx'
 import Home from './Home.jsx'
 
 export default function App() {
@@ -43,12 +44,15 @@ export default function App() {
     return (
       <Auth
         notice={state.notice ?? ''}
+        connecting={Boolean(pendingRequest())}
         onSignedIn={({ token, profile }) => {
           setToken(token)
           setState({ view: 'home', profile })
         }}
       />
     )
+  const request = pendingRequest()
+  if (request) return <Consent request={request} onSwitchAccount={signOut} />
   return (
     <Home profile={state.profile} onProfile={(profile) => setState({ view: 'home', profile })} onSignOut={signOut} />
   )

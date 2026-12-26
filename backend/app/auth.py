@@ -43,32 +43,21 @@ NO_USER_HASH = "pbkdf2_sha256${}$never-matches".format(_b64(bytes(16)))
 UNUSABLE_HASH = "!"
 
 
-def create_token(user: User, audience: str = "mcp") -> str:
-    settings = get_settings()
-    ttl = (
-        settings.access_token_ttl_seconds
-        if audience == "web"
-        else settings.refresh_token_ttl_seconds
-        if audience == "refresh"
-        else settings.jwt_ttl_seconds
-    )
+def sign_token(claims: dict[str, Any], audience: str, ttl: int) -> str:
+    now = int(time.time())
+    claims = {**claims, "aud": audience, "jti": secrets.token_urlsafe(12), "iat": now, "exp": now + ttl}
     header = _b64(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
-    payload = _b64(
-        json.dumps(
-            {
-                "sub": user.id,
-                "aud": audience,
-                "ver": user.token_version,
-                "jti": secrets.token_urlsafe(12),
-                "iat": int(time.time()),
-                "exp": int(time.time()) + ttl,
-            },
-            separators=(",", ":"),
-        ).encode()
-    )
+    payload = _b64(json.dumps(claims, separators=(",", ":")).encode())
     signing_input = "{}.{}".format(header, payload)
-    signature = hmac.new(settings.jwt_secret.encode(), signing_input.encode(), hashlib.sha256).digest()
-    return "{}.{}.{}".format(header, payload, _b64(signature))
+    signature = hmac.new(get_settings().jwt_secret.encode(), signing_input.encode(), hashlib.sha256).digest()
+    return "{}.{}".format(signing_input, _b64(signature))
+
+
+def create_token(user: User, audience: str = "mcp", ttl: Optional[int] = None, **claims: str) -> str:
+    settings = get_settings()
+    ttls = {"web": settings.access_token_ttl_seconds, "refresh": settings.refresh_token_ttl_seconds}
+    ttl = ttl or ttls.get(audience, settings.jwt_ttl_seconds)
+    return sign_token({**claims, "sub": user.id, "ver": user.token_version}, audience, ttl)
 
 
 def decode_token(token: str, audience: Optional[str] = None) -> dict[str, Any]:

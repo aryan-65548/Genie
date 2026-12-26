@@ -13,6 +13,7 @@ from app.api import router
 from app.config import get_settings, require_private_jwt_secret
 from app.db import engine, get_db
 from app.mcp.auth import MCPBearerAuthMiddleware
+from app.mcp.oauth import oauth_routes, resource_metadata_url
 from app.mcp.server import create_mcp_transport
 from app.web import RequestMiddleware, WebApp, configure_logging
 
@@ -67,7 +68,8 @@ def create_app() -> FastAPI:
             raise HTTPException(503, detail="Database unavailable") from exc
         return {"status": "ready"}
 
-    app.mount("/mcp", MCPBearerAuthMiddleware(transport_app))
+    app.router.routes.extend(oauth_routes())
+    app.mount("/mcp", MCPBearerAuthMiddleware(transport_app, resource_metadata_url()))
     app.add_middleware(MCPExactPathMiddleware)
     # Event streams are left alone, so chat still arrives word by word.
     app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)

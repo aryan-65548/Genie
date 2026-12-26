@@ -54,6 +54,14 @@ class SignupInput(ProfileInput):
     address_line: str = Field(min_length=1, max_length=300)
 
 
+class ConnectRequest(BaseModel):
+    request: str = Field(max_length=8000)
+
+
+class ConnectDecision(ConnectRequest):
+    allow: bool
+
+
 class LoginInput(BaseModel):
     email: str = Field(max_length=320)
     password: str = Field(max_length=200)
