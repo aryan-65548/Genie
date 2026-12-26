@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import Food, { baseName } from './Food.jsx'
+import Food, { baseName, groundOf } from './Food.jsx'
 import { rupees } from './format.js'
 import { Star, VegMark } from './Icon.jsx'
 import { allergenName } from './ProfileFields.jsx'
@@ -47,14 +47,16 @@ export default function Restaurant({ id, profile, version, quantities, busy, onA
   const wanted = find.trim().toLowerCase()
   const menu = sections(dishes.filter((dish) => dish.allowed && dish.name.toLowerCase().includes(wanted)))
   const blocked = dishes.filter((dish) => !dish.allowed)
+  const allowed = dishes.filter((dish) => dish.allowed)
+  const shown = [...new Set((allowed.length ? allowed : dishes).map((dish) => baseName(dish.name)))].slice(0, 3)
 
   return (
     <div className="wide restaurant">
-      <div className="restaurant-head">
+      <a className="link" href="#/">
+        All restaurants
+      </a>
+      <div className="restaurant-head" style={{ background: groundOf(shown[0]) }}>
         <div>
-          <a className="link" href="#/">
-            All restaurants
-          </a>
           <h1>{restaurant.name}</h1>
           <p>
             {restaurant.cuisine}, {restaurant.city}
@@ -63,14 +65,19 @@ export default function Restaurant({ id, profile, version, quantities, busy, onA
             <Star rating={restaurant.rating} />
             <span>{restaurant.eta_minutes} min</span>
           </p>
+          <button
+            className="dark"
+            disabled={busy || !restaurant.is_open}
+            onClick={() => onAsk(`What's good at ${restaurant.name}?`)}
+          >
+            Ask Genie what's good here
+          </button>
         </div>
-        <button
-          className="quiet"
-          disabled={busy || !restaurant.is_open}
-          onClick={() => onAsk(`What's good at ${restaurant.name}?`)}
-        >
-          Ask Genie what's good here
-        </button>
+        <div className="spread">
+          {shown.map((name) => (
+            <Food key={name} name={name} />
+          ))}
+        </div>
       </div>
       {!restaurant.is_open && <p className="closed-note">Closed right now, so you can look but not order.</p>}
       {warnings.map((warning) => (

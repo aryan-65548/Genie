@@ -298,15 +298,16 @@ const DISHES = [
 const OTHER = [null, 'curry', { sauce: '#a53c24', bits: '#8a4b22' }]
 const GROUNDS = ['#ffe2a0', '#d9ecc8', '#ffd0be', '#cfe5ea', '#f6d3de']
 
+const find = (name) => DISHES.findIndex(([pattern]) => pattern.test(name))
+export const groundOf = (name) => GROUNDS[(find(name) + 1) % GROUNDS.length]
 export const baseName = (name) => name.replace(/\s*\(.*$/, '')
 
 /** A drawing of the dish. It decorates text that already names the dish, so screen readers skip it. */
 export default function Food({ name, className = '' }) {
-  const index = DISHES.findIndex(([pattern]) => pattern.test(name))
-  const [, kind, props] = DISHES[index] ?? OTHER
+  const [, kind, props] = DISHES[find(name)] ?? OTHER
   const Drawing = DRAWINGS[kind]
   return (
-    <span className={`food ${className}`} style={{ background: GROUNDS[(index + 1) % GROUNDS.length] }} aria-hidden="true">
+    <span className={`food ${className}`} style={{ background: groundOf(name) }} aria-hidden="true">
       <svg viewBox="0 0 160 120">
         <Drawing {...props} />
       </svg>

@@ -66,7 +66,7 @@ export function Header({ page, query, profile, count, onSearch, onEditProfile, o
           <Icon name="orders" />
           Orders
         </a>
-        <a href="#/cart" aria-current={current('cart')}>
+        <a className="cart-link" href="#/cart" aria-current={current('cart')}>
           <Icon name="cart" />
           Cart
           {count > 0 && <b className="badge">{count}</b>}
@@ -77,7 +77,7 @@ export function Header({ page, query, profile, count, onSearch, onEditProfile, o
       </button>
       <details className="account" ref={menu}>
         <summary aria-label="Your account">
-          <Icon name="user" />
+          {profile.name ? <b aria-hidden="true">{[...profile.name][0].toUpperCase()}</b> : <Icon name="user" />}
         </summary>
         <div>
           {profile.name && <p>{profile.name}</p>}

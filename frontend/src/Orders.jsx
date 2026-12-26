@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './api.js'
+import Food from './Food.jsx'
 import { day, FINISHED, rupees, STEPS, time } from './format.js'
 import Plate from './Plate.jsx'
 import { usePolling } from './usePolling.js'
@@ -190,7 +191,8 @@ export function OrdersPage() {
       <ul className="rows">
         {orders?.map((order) => (
           <li key={order.id}>
-            <a href={`#/orders/${order.id}`}>
+            <a className="order-row" href={`#/orders/${order.id}`}>
+              <Food name={order.items[0]?.name ?? ''} />
               <strong>{order.restaurant}</strong>
               <span>{rupees(order.total)}</span>
               <small>{order.items.map((item) => `${item.qty} × ${item.name}`).join(', ')}</small>

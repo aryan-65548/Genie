@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { api } from './api.js'
-import Plate from './Plate.jsx'
+import Feast from './Feast.jsx'
 import { allergenName } from './ProfileFields.jsx'
 
 const STARTERS = [
@@ -102,7 +102,7 @@ function Welcome({ mood, onSay }) {
 
   return (
     <div className="empty">
-      <Plate mood={mood} />
+      <Feast mood={mood} />
       <h1>{usual ? `Your usual from ${usual.restaurant}?` : 'What are you hungry for?'}</h1>
       <p>
         {usual

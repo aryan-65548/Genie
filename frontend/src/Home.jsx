@@ -383,6 +383,7 @@ export default function Home({ profile, onProfile, onSignOut }) {
               filters={filters}
               onFilters={setFilters}
               order={tracking ? order : null}
+              onConnect={() => setConnecting(true)}
             />
           )}
           {route.page === 'restaurant' && <Restaurant {...shared} key={route.id} id={route.id} />}

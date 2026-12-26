@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from './api.js'
-import Plate from './Plate.jsx'
+import Feast from './Feast.jsx'
 import ProfileFields, { NameField, NEW_PROFILE } from './ProfileFields.jsx'
 
 export default function Auth({ onSignedIn, notice, connecting }) {
@@ -30,7 +30,7 @@ export default function Auth({ onSignedIn, notice, connecting }) {
     <main className="auth">
       <aside className="leaf">
         <p className="brand">Twiggy Genie</p>
-        <Plate mood={shy ? 'shy' : 'idle'} />
+        <Feast mood={shy ? 'shy' : 'idle'} />
         <p className="leaf-line">Tell me what you're craving. I'll find it, and I'll always ask before I order.</p>
       </aside>
       <section className="auth-side">

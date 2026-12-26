@@ -4,6 +4,7 @@ import { confirmCart } from './checkout.js'
 import Food from './Food.jsx'
 import { rupees } from './format.js'
 import { allergenName } from './ProfileFields.jsx'
+import Plate from './Plate.jsx'
 import Quantity from './Quantity.jsx'
 import Question from './Question.jsx'
 
@@ -99,6 +100,7 @@ export default function CartPage({ cart, address, busy, onQuantity, onOrdered, o
             </>
           ) : cart ? (
             <div className="none">
+              <Plate mood="shy" />
               <p>Your cart is empty.</p>
               <div className="actions">
                 <a className="primary" href="#/">

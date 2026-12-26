@@ -2,7 +2,7 @@ import { useState } from 'react'
 import Food from './Food.jsx'
 import { STEPS, rupees } from './format.js'
 import { Star, VegMark } from './Icon.jsx'
-import Plate from './Plate.jsx'
+import Feast from './Feast.jsx'
 import Quantity from './Quantity.jsx'
 import { useResource } from './useResource.js'
 
@@ -35,7 +35,9 @@ function Hero({ profile, busy, onAsk }) {
         <div className="hero-ask">
           <div>
             {profile.name && <p className="hello">Hi {profile.name}!</p>}
-            <h1>Tell Genie what you feel like eating</h1>
+            <h1>
+              Tell Genie what you feel <span className="scribble">like eating</span>
+            </h1>
           </div>
           <form
             className="composer-row"
@@ -64,7 +66,7 @@ function Hero({ profile, busy, onAsk }) {
             ))}
           </div>
         </div>
-        <Plate mood={busy ? 'thinking' : 'idle'} />
+        <Feast mood={busy ? 'thinking' : 'idle'} />
       </div>
     </section>
   )
@@ -86,6 +88,31 @@ function Usual({ version, busy, onAsk }) {
       <button className="primary" disabled={busy} onClick={() => onAsk(`My usual from ${usual.restaurant}`)}>
         Order it again
       </button>
+    </section>
+  )
+}
+
+/** Shows what ordering from an assistant looks like. */
+function FromClaude({ onConnect }) {
+  return (
+    <section className="from-claude">
+      <div>
+        <h2>Order without leaving Claude</h2>
+        <p>Paste one link, sign in, and Claude can order for you. Your diet, allergies and cart come along.</p>
+        <button className="dark" onClick={onConnect}>
+          Connect Claude
+        </button>
+      </div>
+      <figure aria-label="An example chat in Claude">
+        <p className="bubble you">Something creamy under ₹300, no peanuts</p>
+        <div className="bubble">
+          <Food name="Paneer Butter Masala" />
+          <p>
+            Paneer Butter Masala, ₹272, in about 32 minutes. No peanuts. <strong>Shall I order it?</strong>
+          </p>
+        </div>
+        <p className="bubble you">Yes!</p>
+      </figure>
     </section>
   )
 }
@@ -158,6 +185,7 @@ export default function Browse({
   order,
   busy,
   onAsk,
+  onConnect,
   onQuantity,
 }) {
   const params = new URLSearchParams()
@@ -210,6 +238,7 @@ export default function Browse({
                 ))}
               </div>
             </section>
+            <FromClaude onConnect={onConnect} />
           </>
         )}
         <section aria-labelledby="places">
