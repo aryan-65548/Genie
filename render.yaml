@@ -12,10 +12,6 @@ services:
         generateValue: true
       - key: GROQ_API_KEY
         sync: false
-      - key: RAZORPAY_KEY_ID
-        sync: false
-      - key: RAZORPAY_KEY_SECRET
-        sync: false
       - key: SIM_SPEED
         value: "1"
       - key: COOKIE_SECURE

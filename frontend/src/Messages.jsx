@@ -157,7 +157,7 @@ export default function Messages({ messages, loaded, mood, approval, onSay, onCh
                   </button>
                   {approval.kind !== 'cancel' && (
                     <a className="quiet" href="#/cart">
-                      Go to cart to pay online
+                      Go to cart
                     </a>
                   )}
                   <button className="quiet" onClick={() => (approval.kind === 'order' ? onChange() : onSay('no'))}>

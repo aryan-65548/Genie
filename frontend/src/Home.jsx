@@ -153,14 +153,6 @@ export default function Home({ profile, onProfile, onSignOut }) {
       .catch((problem) => !stale && setNotice(problem.message))
       // Nothing can be sent before this, so old messages never replace new ones.
       .finally(() => !stale && setLoaded(true))
-    // Finish any payment that went through while this page was closed, without making the page wait for Razorpay.
-    api('/api/payments/recover', 'POST')
-      .then(async ({ order_ids: [recovered] }) => {
-        if (!recovered) return
-        go(`orders/${recovered}`)
-        await Promise.all([loadCart(), loadOrder(recovered)])
-      })
-      .catch(() => {}) // It is tried again on the next visit, and before the next payment.
     return () => {
       stale = true
     }

@@ -51,7 +51,7 @@ Install dev tools with `python -m pip install -r requirements-dev.txt`. Run the 
 - `POST /api/orders/preview` with `{}` or `{ "large_order_ack": "..." }`
 - `POST /api/orders` with `{ "confirmation_id": "..." }`
 - `GET /api/orders`, `GET /api/orders/{order_id}`, `POST /api/orders/{order_id}/cancel`
-- `GET /api/payments/config`, `POST /api/payments` with `{ "confirmation_id": "..." }`, `POST /api/payments/{payment_id}/verify`, `POST /api/payments/recover`
+- `GET /api/payments/config`, `POST /api/payments` with `{ "confirmation_id": "..." }`, `POST /api/payments/{payment_id}/verify`, `POST /api/payments/recover` (off unless payment keys are set)
 - `GET /api/chats`, `GET/DELETE /api/chats/{chat_id}`
 
 Authenticated REST routes expect `Authorization: Bearer <web-token>`. Web access tokens expire after 15 minutes; signup/login set an HTTP-only refresh cookie scoped to `/auth`, and `POST /auth/refresh` rotates it. The eval endpoint returns a 7-day MCP token for the Day 2 server.
@@ -120,7 +120,7 @@ To run the tests on PostgreSQL, set `TEST_DATABASE_URL` to a disposable database
 
 ## Web app
 
-A React app in `frontend/`: browse restaurants by cuisine, price, rating, and delivery time; search dishes; read menus that hide what the user can't eat and say why; streaming chat with visible tool calls and a live cart; saved chats; online payment; and a live order graph. The food pictures are drawn in code (`src/Food.jsx`), because the dataset has no photos. It needs a current Node.js LTS release. With the API running on port 8000:
+A React app in `frontend/`: browse restaurants by cuisine, price, rating, and delivery time; search dishes; read menus that hide what the user can't eat and say why; streaming chat with visible tool calls and a live cart; saved chats; and a live order graph. The food pictures are drawn in code (`src/Food.jsx`), because the dataset has no photos. It needs a current Node.js LTS release. With the API running on port 8000:
 
 ```bash
 cd frontend
@@ -130,16 +130,9 @@ npm run dev
 
 Open http://localhost:5173. Vite forwards `/api` and `/auth` to the API. `npm run lint` checks the code. After `npm run build`, the API serves the app itself at `/`.
 
-## Online payment
+## Payment
 
-The cart page takes payment through [Razorpay](https://razorpay.com/) in test mode, or on delivery. Create test keys in the Razorpay dashboard and set `RAZORPAY_KEY_ID` (starts with `rzp_test_`) and `RAZORPAY_KEY_SECRET`. Live keys are ignored on purpose: no food is really delivered. Without keys, only pay on delivery is offered.
-
-- The server sets the amount from a confirmed cart and copies that cart, so a later change can't alter what was paid for.
-- An order is created only after the server checks Razorpay's signature and asks Razorpay whether the full amount was captured. Reporting the same payment again returns the same order.
-- If the browser closes after paying, the order is created the next time the user opens the app (within 24 hours).
-- Cancelling a paid order refunds it. A refund that fails is saved and tried again when the user next opens the app.
-
-Saying yes in the chat places a pay-on-delivery order, as do MCP clients using `place_order`.
+Orders are paid on delivery. The web app has no online payment option. The API still contains an unused Razorpay test-mode integration (`app/payments.py`), which stays off unless its keys are set.
 
 ## Deployment
 

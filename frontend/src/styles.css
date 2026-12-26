@@ -299,10 +299,6 @@ html { scroll-padding: 6rem 0; }
 .page-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
 .cart-columns { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 2.2rem; align-items: start; }
 .bill { position: sticky; top: 6rem; }
-.pay { display: flex; gap: 0.7rem; padding: 0.55rem 0; font-weight: 600; cursor: pointer; }
-.pay input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--leaf); flex: none; }
-.pay small { display: block; font-weight: 400; color: var(--muted); font-size: 0.9rem; }
-.pay:has(:disabled) { cursor: default; color: var(--muted); }
 .rows { display: grid; gap: 0.6rem; }
 .rows li > a, .chat-row { background: var(--paper); border-radius: 12px; padding: 0.9rem 1.1rem; }
 .rows li > a { display: grid; grid-template-columns: 1fr auto; gap: 0.1rem 1rem; color: inherit !important; font-weight: 400 !important; text-decoration: none !important; }

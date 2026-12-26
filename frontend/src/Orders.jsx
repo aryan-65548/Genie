@@ -6,7 +6,7 @@ import { usePolling } from './usePolling.js'
 
 const PAYMENT = {
   ON_DELIVERY: 'Pay on delivery',
-  PAID: 'Paid with Razorpay',
+  PAID: 'Paid online',
   REFUND_DUE: 'Refund on its way',
   REFUNDED: 'Refunded',
 }

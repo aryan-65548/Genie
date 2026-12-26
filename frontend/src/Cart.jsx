@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { api } from './api.js'
-import { confirmCart, payOnline } from './checkout.js'
+import { confirmCart } from './checkout.js'
 import Food from './Food.jsx'
 import { rupees } from './format.js'
 import { allergenName } from './ProfileFields.jsx'
@@ -50,21 +50,10 @@ export function CartSlip({ cart, busy, onQuantity }) {
 }
 
 export default function CartPage({ cart, address, busy, onQuantity, onOrdered, onEditProfile }) {
-  const [online, setOnline] = useState(null)
-  const [method, setMethod] = useState(null)
   const [ordering, setOrdering] = useState(false)
   const [error, setError] = useState('')
   const [question, setQuestion] = useState(null)
   const locked = busy || ordering
-
-  useEffect(() => {
-    api('/api/payments/config')
-      .then(({ enabled }) => {
-        setOnline(enabled)
-        setMethod(enabled ? 'online' : 'delivery')
-      })
-      .catch((problem) => setError(problem.message))
-  }, [])
 
   const ask = (text, yes, no) =>
     new Promise((resolve) => {
@@ -87,12 +76,8 @@ export default function CartPage({ cart, address, busy, onQuantity, onOrdered, o
         ask(`This order is ${rupees(total)}, which is above ₹2,000. Are you sure?`, "Yes, I'm sure", 'Go back'),
       )
       if (!confirmation) return
-      const orderId =
-        method === 'online'
-          ? await payOnline(confirmation)
-          : (await api('/api/orders', 'POST', { confirmation_id: confirmation })).id
-      if (orderId) await onOrdered(orderId)
-      else setError('Payment not completed, so nothing was ordered. Your cart is still here.')
+      const { id } = await api('/api/orders', 'POST', { confirmation_id: confirmation })
+      await onOrdered(id)
     } catch (problem) {
       setError(problem.message)
     } finally {
@@ -149,35 +134,9 @@ export default function CartPage({ cart, address, busy, onQuantity, onOrdered, o
                 {warning}
               </p>
             ))}
-            <fieldset disabled={locked}>
-              <legend>Pay with</legend>
-              <label className="pay">
-                <input
-                  type="radio"
-                  name="method"
-                  disabled={!online}
-                  checked={method === 'online'}
-                  onChange={() => setMethod('online')}
-                />
-                <span>
-                  Razorpay
-                  <small>
-                    {online === false ? "Not set up on this server yet" : 'UPI, card or net banking. Test mode, no real money'}
-                  </small>
-                </span>
-              </label>
-              <label className="pay">
-                <input
-                  type="radio"
-                  name="method"
-                  checked={method === 'delivery'}
-                  onChange={() => setMethod('delivery')}
-                />
-                <span>Pay on delivery</span>
-              </label>
-            </fieldset>
-            <button className="primary" onClick={order} disabled={locked || !method || !address}>
-              {ordering ? 'One moment…' : method === 'online' ? `Order and pay ${rupees(cart.total)}` : 'Place order'}
+            <p>Pay on delivery</p>
+            <button className="primary" onClick={order} disabled={locked || !address}>
+              {ordering ? 'One moment…' : 'Place order'}
             </button>
           </section>
         )}

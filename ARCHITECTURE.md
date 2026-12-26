@@ -5,8 +5,7 @@ Browser (React) ──/api, /auth──┐
                                ├─> FastAPI ──> domain.py ──> PostgreSQL (SQLite locally)
 MCP clients ─────/mcp──────────┘      │            ▲
                                       ├─ Genie ────┘  through the same MCP tools
-                                      ├─> Groq, then Gemini
-                                      └─> Razorpay (test mode)
+                                      └─> Groq, then Gemini
 ```
 
 One process serves the web app, the API, and the MCP server.
@@ -17,7 +16,7 @@ One process serves the web app, the API, and the MCP server.
 | API | `backend/app/api.py` | Accounts, REST routes, chat stream |
 | MCP server | `backend/app/mcp/` | The brief's eight typed tools plus `get_usual`, each scoped to the token's user |
 | Genie | `backend/app/agent/` | The conversation loop, stated limits, model providers |
-| Payments | `backend/app/payments.py` | Razorpay orders, verification, recovery, refunds |
+| Payments | `backend/app/payments.py` | Unused by the web app and off without keys: Razorpay orders, verification, recovery, refunds |
 | HTTP protections | `backend/app/web.py` | Request ids, logs, size limit, security headers, asset caching |
 | Web app | `frontend/src/` | Browsing, menus, search, chat, cart, orders, saved chats |
 
@@ -25,7 +24,7 @@ One process serves the web app, the API, and the MCP server.
 
 - **The model can't place orders.** It has no such tool. The app places an order only after its own preview and a plain "yes", and only if nothing changed in between.
 - **A confirmation is single use** and tied to one cart version and total. Changing the cart makes it invalid.
-- **Payment is never taken on the browser's word.** The server sets the amount from a copy of the confirmed cart, checks Razorpay's signature, and asks Razorpay whether the money was captured.
+- **If online payment is turned on, it is never taken on the browser's word.** The server sets the amount from a copy of the confirmed cart, checks Razorpay's signature, and asks Razorpay whether the money was captured.
 - **Order progress has no background worker.** The step times are saved with the order and compared with the clock when it is read.
 - **Slow calls don't block others.** Database work runs in threads, and connections are given back before waiting for Razorpay.
 - **One instance.** Rate limits and the one-answer-at-a-time rule are in memory. Scaling out means moving both to a shared store first.
