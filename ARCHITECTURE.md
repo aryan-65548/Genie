@@ -15,7 +15,7 @@ One process serves the web app, the API, and the MCP server.
 | --- | --- | --- |
 | Ordering rules | `backend/app/domain.py` | Search, cart, confirmations, orders. Every entry point goes through it, so the rules can't differ. |
 | API | `backend/app/api.py` | Accounts, REST routes, chat stream |
-| MCP server | `backend/app/mcp/` | Eight typed tools, each scoped to the token's user |
+| MCP server | `backend/app/mcp/` | The brief's eight typed tools plus `get_usual`, each scoped to the token's user |
 | Genie | `backend/app/agent/` | The conversation loop, stated limits, model providers |
 | Payments | `backend/app/payments.py` | Razorpay orders, verification, recovery, refunds |
 | HTTP protections | `backend/app/web.py` | Request ids, logs, size limit, security headers, asset caching |

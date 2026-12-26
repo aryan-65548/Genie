@@ -66,7 +66,7 @@ The order simulator advances from stored timestamps when an order is read. It do
 
 The official MCP Python SDK serves Streamable HTTP at `/mcp`. Every request needs the `Bearer` token returned by `POST /api/eval/token` or a token with the MCP audience. The server checks the token signature, expiry, user, and token version, then scopes each tool call to that user. On Render the server accepts its assigned hostname automatically; elsewhere, or with a custom domain, set `PUBLIC_HOSTNAME` to the API's public host. Set `FRONTEND_ORIGIN` to the browser app origin when deploying.
 
-Available tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`. Restaurant and menu results omit free text descriptions; tool args and results use typed schemas. Cart additions and checkout recheck the user's diet, allergen profile, restaurant availability, and saved cart limits. Those limits are cleared once the order is placed. `place_order` accepts only a valid, unexpired confirmation returned by `preview_order`.
+Available tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`. A ninth, `get_usual`, is read-only and returns the user's past orders with today's prices. Restaurant and menu results omit free text descriptions; tool args and results use typed schemas. Cart additions and checkout recheck the user's diet, allergen profile, restaurant availability, and saved cart limits. Those limits are cleared once the order is placed. `place_order` accepts only a valid, unexpired confirmation returned by `preview_order`.
 
 For a quick local token, start the API, then run:
 
@@ -76,7 +76,43 @@ curl -X POST http://localhost:8000/api/eval/token \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-Send the returned token as `Authorization: Bearer <token>` to `http://localhost:8000/mcp` from MCP Inspector or another Streamable HTTP MCP client. The token creates an isolated eval user and expires after seven days.
+The token belongs to a new, isolated test user and expires after seven days. Any Streamable HTTP client can use it. Replace `YOUR_TOKEN` below, and `http://localhost:8000` once deployed.
+
+**MCP Inspector**
+
+```bash
+npx @modelcontextprotocol/inspector --cli http://localhost:8000/mcp --transport http \
+  --header "Authorization: Bearer YOUR_TOKEN" --method tools/list
+```
+
+**Cursor**: add this to `~/.cursor/mcp.json`.
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "url": "http://localhost:8000/mcp",
+      "headers": { "Authorization": "Bearer YOUR_TOKEN" }
+    }
+  }
+}
+```
+
+**Claude Desktop**: open Settings → Developer → Edit Config, add this, and restart the app. The `mcp-remote` bridge passes the token on.
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "http://localhost:8000/mcp", "--header", "Authorization:${TWIGGY_AUTH}"],
+      "env": { "TWIGGY_AUTH": "Bearer YOUR_TOKEN" }
+    }
+  }
+}
+```
+
+Then ask: "Order something spicy under ₹300 from Twiggy, no peanuts."
 
 Run backend checks from `backend/` with `python -m pytest -q`, `python -m ruff check app scripts tests`, and `python -m ruff format --check app scripts tests`.
 
@@ -133,6 +169,8 @@ python -m scripts.chat --diet veg --allergens peanut --city Bengaluru
 ```
 
 The API is `POST /api/chat` with `{ "message": "..." }` and a web token. It streams server-sent events: `text`, `text_reset` (discard the text so far), `tool_start`, `tool_end`, `cart`, `approval`, `order`, `error`, and `done`. A message continues the latest chat unless it names a `conversation_id` or sets `"new_chat": true`; the `X-Conversation-Id` response header says which chat it went to. Each chat keeps its own stated limits and its own pending approval.
+
+Genie remembers past orders: "my usual" fills the cart with the order placed most often, and "same as last time" with the latest one. The app adds the dishes itself, because the model tended to add only the first. Dishes that no longer fit the user's diet, allergens, or limits stated in the chat are left out and named in the preview, which still waits for a yes. A new chat offers the usual as its first suggestion.
 
 Guardrails, all enforced in code:
 
