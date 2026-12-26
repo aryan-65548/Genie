@@ -515,6 +515,24 @@ def test_model_failure_is_explained_and_the_user_is_not_locked_out(start) -> Non
     assert genie._active_users == set()
 
 
+def test_model_failure_after_choosing_food_still_offers_the_order(start) -> None:
+    chat = start()
+    events = chat.say("a dosa please", ADD_DOSA, LLMError("busy"))
+    assert "1 x Plain Dosa: ₹343" in reply(events) and "nothing is missing" in reply(events)
+    assert kinds(events) == ["order"] and "error" not in [event["type"] for event in events]
+    assert chat.orders() == []
+    chat.say("yes")
+    assert [order["total"] for order in chat.orders()] == [343]
+
+
+def test_model_failure_does_not_offer_an_order_that_breaks_a_limit(start) -> None:
+    chat = start()
+    events = chat.say("dosa under 300", ADD_DOSA, LLMError("busy"))
+    assert kinds(events) == [] and events[-2]["code"] == "MODEL_UNAVAILABLE"
+    chat.say("yes", "What would you like?")
+    assert chat.orders() == []
+
+
 def test_chat_requires_login_configuration_and_a_reasonable_pace(client: TestClient, start, monkeypatch) -> None:
     assert client.post("/api/chat", json={"message": "hi"}).status_code == 401
     chat = start()

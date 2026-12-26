@@ -24,7 +24,7 @@ UNSIGNED = {"google": {"thought_signature": "skip_thought_signature_validator"}}
 REJECTED_SECONDS = 600
 MAX_ATTEMPTS = 3
 # The free tier's token limit refills within a minute, so a short wait beats dropping a half-finished edit.
-MAX_WAIT_SECONDS = 30.0
+MAX_WAIT_SECONDS = 60.0
 
 
 class LLMError(Exception):

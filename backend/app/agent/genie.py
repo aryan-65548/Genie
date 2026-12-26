@@ -498,6 +498,7 @@ async def _respond(user_id: str, chat_id: str, text: str, llm: LLM) -> AsyncIter
     reply = ""
     left_out: list[str] = []
     approval: Event | None = None
+    cart_changed = False
     try:
         while not reply:
             usage["model_calls"] += 1
@@ -552,6 +553,7 @@ async def _respond(user_id: str, chat_id: str, text: str, llm: LLM) -> AsyncIter
                     output, ok = failure.as_result(), False
                 yield {"type": "tool_end", "name": clean(call.name), "ok": ok, "result": output}
                 if ok and call.name in {"add_to_cart", "reorder_usual"}:
+                    cart_changed = True
                     yield {"type": "cart", "cart": await call_mcp(user_id, "view_cart")}
                 outputs.append((call, arguments, output))
             steps.append(
@@ -578,7 +580,19 @@ async def _respond(user_id: str, chat_id: str, text: str, llm: LLM) -> AsyncIter
                 yield approval
     except LLMError as exc:
         reply = str(exc)
-        yield {"type": "error", "code": "MODEL_UNAVAILABLE", "message": reply}
+        if cart_changed:
+            # The food is already chosen, so ask about it here. Ordering still needs the user's yes.
+            try:
+                preview, approval = await _ask_to_order(user_id, chat_id, left_out)
+                reply = "I had to stop early, so check that nothing is missing.\n" + preview
+            except ToolFailure:
+                logger.info("No preview after the model failed", exc_info=True)
+        if approval:
+            yield {"type": "text_reset"}
+            yield {"type": "text", "text": reply}
+            yield approval
+        else:
+            yield {"type": "error", "code": "MODEL_UNAVAILABLE", "message": reply}
     saved_reply = reply
     await _in_db(lambda db: _save_turn(db, user_id, chat_id, text, saved_reply, steps))
     yield done()
