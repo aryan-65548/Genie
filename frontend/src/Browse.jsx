@@ -33,7 +33,10 @@ function Hero({ profile, busy, onAsk }) {
     <section className="hero leaf">
       <div className="hero-in">
         <div className="hero-ask">
-          <h1>Tell Genie what you feel like eating</h1>
+          <div>
+            {profile.name && <p className="hello">Hi {profile.name}!</p>}
+            <h1>Tell Genie what you feel like eating</h1>
+          </div>
           <form
             className="composer-row"
             onSubmit={(event) => {

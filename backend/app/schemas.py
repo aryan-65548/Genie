@@ -29,6 +29,8 @@ def _city(value: str) -> str:
 
 City = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100), AfterValidator(_city)]
 Email = Annotated[str, StringConstraints(strip_whitespace=True, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
+# Spaces are tidied first, so a pasted line break becomes a space.
+Name = Annotated[str, AfterValidator(lambda value: " ".join(value.split())), Field(max_length=60)]
 Diet = Annotated[str, AfterValidator(_valid_diet)]
 Allergens = Annotated[
     List[Annotated[str, Field(max_length=60)]], Field(max_length=30), AfterValidator(normalize_allergens)
@@ -46,6 +48,7 @@ class ProfileInput(BaseModel):
 
 
 class SignupInput(ProfileInput):
+    name: Name = ""
     email: Email
     password: str = Field(min_length=10, max_length=200)
     address_line: str = Field(min_length=1, max_length=300)
@@ -57,6 +60,7 @@ class LoginInput(BaseModel):
 
 
 class ProfileUpdate(BaseModel):
+    name: Optional[Name] = None
     city: Optional[City] = None
     address_line: Optional[str] = Field(default=None, max_length=300)
     diet: Optional[Diet] = None

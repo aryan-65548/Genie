@@ -7,7 +7,7 @@ import { Header, Tabs } from './Header.jsx'
 import History from './History.jsx'
 import Messages from './Messages.jsx'
 import { OrderPage, OrdersPage } from './Orders.jsx'
-import ProfileFields from './ProfileFields.jsx'
+import ProfileFields, { NameField } from './ProfileFields.jsx'
 import Question from './Question.jsx'
 import Restaurant from './Restaurant.jsx'
 import { usePolling } from './usePolling.js'
@@ -24,8 +24,9 @@ function ProfileDialog({ profile, onSaved, onClose }) {
     event.preventDefault()
     setBusy(true)
     try {
-      const { diet, allergens, city, address_line, budget } = draft
-      onSaved(await api('/api/profile', 'PUT', { diet, allergens, city, address_line, budget: Number(budget) }))
+      const { name, diet, allergens, city, address_line, budget } = draft
+      const changes = { name, diet, allergens, city, address_line, budget: Number(budget) }
+      onSaved(await api('/api/profile', 'PUT', changes))
       dialog.current.close()
     } catch (problem) {
       setError(problem.message)
@@ -36,7 +37,8 @@ function ProfileDialog({ profile, onSaved, onClose }) {
   return (
     <dialog ref={dialog} onClose={onClose} aria-labelledby="profile-title">
       <form onSubmit={save}>
-        <h2 id="profile-title">Your food profile</h2>
+        <h2 id="profile-title">Your profile</h2>
+        <NameField value={draft.name} onChange={(name) => setDraft({ ...draft, name })} />
         <ProfileFields value={draft} onChange={setDraft} withBudget />
         <div role="alert" className="error">
           {error}

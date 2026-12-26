@@ -172,3 +172,19 @@ def test_browsing_shows_the_lowest_price_and_the_same_eta_as_the_menu(client: Te
     assert card["price_from"] == 200
     menu = client.get("/api/restaurants/R001/menu", headers=headers).json()
     assert menu["restaurant"]["eta_minutes"] == card["eta_minutes"]
+
+
+def test_a_name_is_optional_tidied_and_can_be_changed(client: TestClient) -> None:
+    details = {"password": "long-enough-1", "diet": "veg", "address_line": "x", "city": "Pune"}
+    named = client.post("/auth/signup", json={**details, "email": "a@example.com", "name": "  Asha \n Rao "})
+    assert named.json()["profile"]["name"] == "Asha Rao"
+    unnamed = client.post("/auth/signup", json={**details, "email": "b@example.com"})
+    assert unnamed.status_code == 201 and unnamed.json()["profile"]["name"] == ""
+    too_long = client.post("/auth/signup", json={**details, "email": "c@example.com", "name": "x" * 61})
+    assert too_long.status_code == 422
+
+    headers = {"Authorization": "Bearer " + named.json()["token"]}
+    assert client.put("/api/profile", headers=headers, json={"budget": 300}).json()["name"] == "Asha Rao"
+    assert client.put("/api/profile", headers=headers, json={"name": "Asha"}).json()["name"] == "Asha"
+    assert client.put("/api/profile", headers=headers, json={"name": ""}).json()["name"] == ""
+    assert client.get("/api/profile", headers=headers).json()["name"] == ""

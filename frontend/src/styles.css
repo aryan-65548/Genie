@@ -150,7 +150,8 @@ p.auth-links { justify-content: flex-start; gap: 0.4rem; }
 .account summary:hover { background: var(--line); }
 .account div { position: absolute; right: 0; top: calc(100% + 0.5rem); width: 12rem; padding: 0.4rem; display: grid; background: var(--paper); border-radius: 12px; box-shadow: 0 8px 28px #14261b38; }
 .account div > * { padding: 0.6rem 0.8rem; border-radius: 8px; color: inherit; font-weight: 600; text-align: left; text-decoration: none; }
-.account div > :hover { background: var(--page); }
+.account div > p { border-bottom: 1.5px solid var(--line); border-radius: 0; margin-bottom: 0.3rem; overflow-wrap: anywhere; }
+.account div > :is(a, button):hover { background: var(--page); }
 .tabs { display: none; }
 footer { padding: 1.6rem 2rem; color: var(--muted); text-align: center; border-top: 1.5px solid var(--line); }
 
@@ -158,6 +159,7 @@ footer { padding: 1.6rem 2rem; color: var(--muted); text-align: center; border-t
 .hero-in { max-width: 78rem; margin: 0 auto; padding: 2.8rem 2rem; display: grid; grid-template-columns: minmax(0, 1fr) 250px; align-items: center; gap: 2rem 4rem; }
 .hero.leaf { background: repeating-linear-gradient(168deg, transparent 0 19px, #ffffff0d 19px 21px), var(--leaf); }
 .hero-ask { display: grid; gap: 1.2rem; }
+.hello { font-size: 1.25rem; font-weight: 600; overflow-wrap: anywhere; }
 .hero h1 { font-size: clamp(2rem, 4.4vw, 3.4rem); max-width: 17ch; }
 .hero .composer-row { max-width: 40rem; color: var(--ink); }
 .hero input { min-height: 60px; border: 0; font-size: 1.1rem; }
@@ -311,6 +313,9 @@ html { scroll-padding: 6rem 0; }
 .chat-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sure { display: flex; gap: 1rem; }
 .danger { color: var(--chilli); }
+.cancel { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.7rem 1.5rem; }
+p.cancel { color: var(--muted); }
+.danger { border-radius: 12px; padding: 0.6rem 1.15rem; font-weight: 600; min-height: 46px; background: var(--chilli); color: #fff; }
 .receipt { display: grid; gap: 0.4rem; max-width: 34rem; }
 .receipt li { display: flex; justify-content: space-between; gap: 1rem; }
 .receipt .total { border-top: 1.5px dashed var(--line); padding-top: 0.5rem; }

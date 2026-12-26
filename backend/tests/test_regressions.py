@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -10,11 +11,11 @@ from conftest import eval_token, signup
 from fastapi.testclient import TestClient
 
 from app.allergens import normalize_allergens
-from app.config import Settings, require_private_jwt_secret
+from app.config import Settings, get_settings, require_private_jwt_secret
 from app.db import _database_url
 from app.main import create_app
 from app.mcp.server import mcp
-from app.models import Dish, Profile, Restaurant
+from app.models import Dish, Order, Profile, Restaurant
 from app.rate_limit import login_limiter
 
 BACKEND = Path(__file__).resolve().parent.parent
@@ -361,3 +362,35 @@ def test_an_email_can_be_registered_once(client: TestClient) -> None:
         "city": "Pune",
     }
     assert client.post("/auth/signup", json=body).status_code == 409
+
+
+@pytest.mark.parametrize(
+    ("minutes_ago", "status", "allowed"),
+    [
+        (0, "PLACED", True),
+        (2, "ACCEPTED", True),
+        (2.9, "ACCEPTED", True),
+        (3, "PREPARING", False),
+        (13.5, "OUT_FOR_DELIVERY", False),
+        (600, "DELIVERED", False),
+    ],
+)
+def test_an_order_can_be_cancelled_only_until_it_is_being_prepared(
+    client: TestClient, mcp_call, monkeypatch, minutes_ago: float, status: str, allowed: bool
+) -> None:
+    monkeypatch.setattr(get_settings(), "sim_speed", 1)
+    token = eval_token(client)
+    mcp_call(token, "add_to_cart", dish_id="D0001", qty=1)
+    preview = mcp_call(token, "preview_order")["structuredContent"]
+    order_id = mcp_call(token, "place_order", confirmation_id=preview["confirmation_id"])["structuredContent"]["id"]
+    with client.app.state.session_factory.begin() as db:
+        order = db.get(Order, order_id)
+        for step in ("placed_at", "accept_at", "prepare_at", "dispatch_at", "deliver_at"):
+            setattr(order, step, getattr(order, step) - timedelta(minutes=minutes_ago))
+
+    result = mcp_call(token, "cancel_order", order_id=order_id)
+    if allowed:
+        assert result["structuredContent"]["status"] == "CANCELLED"
+    else:
+        assert _error(result)["code"] == "CANCEL_NOT_ALLOWED"
+        assert mcp_call(token, "track_order")["structuredContent"]["status"] == status

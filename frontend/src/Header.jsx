@@ -77,7 +77,8 @@ export function Header({ page, query, profile, count, onSearch, onEditProfile, o
           <Icon name="user" />
         </summary>
         <div>
-          <button onClick={pick(onEditProfile)}>Food profile</button>
+          {profile.name && <p>{profile.name}</p>}
+          <button onClick={pick(onEditProfile)}>Your profile</button>
           <a href="#/history" onClick={pick()}>
             Past chats
           </a>

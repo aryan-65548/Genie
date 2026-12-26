@@ -649,9 +649,11 @@ def cancel_user_order(db: Session, user: User, order_id: str) -> dict[str, str]:
         raise HTTPException(404, detail="Order not found")
     update_order_status(order)
     if order.status not in {"PLACED", "ACCEPTED"}:
-        raise HTTPException(
-            409, detail={"code": "CANCEL_NOT_ALLOWED", "message": "Only placed or accepted orders can be cancelled."}
-        )
+        message = {
+            "CANCELLED": "This order is already cancelled.",
+            "DELIVERED": "This order has been delivered, so it can't be cancelled.",
+        }.get(order.status, "The restaurant has started preparing this order, so it can't be cancelled.")
+        raise HTTPException(409, detail={"code": "CANCEL_NOT_ALLOWED", "message": message})
     order.status = "CANCELLED"
     order.cancelled_at = datetime.utcnow()
     payment = db.scalar(select(Payment).where(Payment.order_id == order.id, Payment.status == "PAID"))

@@ -41,7 +41,7 @@ Install dev tools with `python -m pip install -r requirements-dev.txt`. Run the 
 
 ## Day 1 API
 
-- `POST /auth/signup`, `POST /auth/login` — return a web token and the profile
+- `POST /auth/signup`, `POST /auth/login` — return a web token and the profile (`name` is optional at signup)
 - `POST /auth/refresh`, `POST /auth/logout`
 - `GET/PUT /api/profile`
 - `POST /api/eval/token` — creates a fresh eval user and returns an MCP-audience bearer token
@@ -132,7 +132,7 @@ Open http://localhost:5173. Vite forwards `/api` and `/auth` to the API. `npm ru
 
 ## Payment
 
-Orders are paid on delivery. The web app has no online payment option. The API still contains an unused Razorpay test-mode integration (`app/payments.py`), which stays off unless its keys are set.
+Orders are paid on delivery and can be cancelled until the restaurant starts preparing them, about three minutes after ordering at normal speed (`SIM_SPEED=1`). The web app has no online payment option. The API still contains an unused Razorpay test-mode integration (`app/payments.py`), which stays off unless its keys are set.
 
 ## Deployment
 

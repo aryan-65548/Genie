@@ -63,10 +63,42 @@ export function OrderGraph({ order }) {
   )
 }
 
+/** An order can be cancelled until the restaurant starts preparing it. The server enforces the same rule. */
+function CancelOrder({ order, busy, onCancel }) {
+  const [asking, setAsking] = useState(false)
+  if (FINISHED.includes(order.status)) return null
+  if (!['PLACED', 'ACCEPTED'].includes(order.status)) {
+    return <p className="cancel">The restaurant has started on your food, so this order can't be cancelled now.</p>
+  }
+  const cutoff = order.timeline.find((step) => step.status === 'PREPARING').at
+  return (
+    <div className="cancel">
+      <p>
+        {asking
+          ? 'Cancel this order?'
+          : `Changed your mind? You can cancel until the restaurant starts preparing it, around ${time(cutoff)}.`}
+      </p>
+      {asking ? (
+        <div className="actions">
+          <button className="danger" onClick={onCancel} disabled={busy}>
+            {busy ? 'Cancelling…' : order.payment === 'PAID' ? 'Yes, cancel and refund me' : 'Yes, cancel it'}
+          </button>
+          <button className="quiet" onClick={() => setAsking(false)} disabled={busy}>
+            Keep my order
+          </button>
+        </div>
+      ) : (
+        <button className="quiet" onClick={() => setAsking(true)}>
+          Cancel order
+        </button>
+      )}
+    </div>
+  )
+}
+
 export function OrderPage({ id, onOrder }) {
   const [order, setOrder] = useState(null)
   const [error, setError] = useState('')
-  const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const live = !order || !FINISHED.includes(order.status)
 
@@ -95,9 +127,9 @@ export function OrderPage({ id, onOrder }) {
       await api(`/api/orders/${id}/cancel`, 'POST')
       await load()
     } catch (problem) {
+      await load() // Too late to cancel, so show the step the order has reached.
       setError(problem.message)
     }
-    setAsking(false)
     setBusy(false)
   }
 
@@ -112,6 +144,7 @@ export function OrderPage({ id, onOrder }) {
         <>
           <h1>{order.restaurant}</h1>
           <OrderGraph order={order} />
+          <CancelOrder order={order} busy={busy} onCancel={cancel} />
           <section className="receipt" aria-label="What you ordered">
             <ul>
               {order.items.map((item, index) => (
@@ -129,21 +162,6 @@ export function OrderPage({ id, onOrder }) {
             <p>{PAYMENT[order.payment]}</p>
             <p>Deliver to {order.address}</p>
           </section>
-          {['PLACED', 'ACCEPTED'].includes(order.status) &&
-            (asking ? (
-              <div className="actions">
-                <button className="primary" onClick={cancel} disabled={busy}>
-                  {busy ? 'Cancelling…' : order.payment === 'PAID' ? 'Yes, cancel and refund me' : 'Yes, cancel it'}
-                </button>
-                <button className="quiet" onClick={() => setAsking(false)} disabled={busy}>
-                  Keep my order
-                </button>
-              </div>
-            ) : (
-              <button className="link" onClick={() => setAsking(true)}>
-                Cancel this order
-              </button>
-            ))}
         </>
       )}
     </div>

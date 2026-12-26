@@ -3,7 +3,18 @@ export const DIETS = { veg: 'Veg', jain: 'Jain', eggetarian: 'Eggetarian', nonve
 const ALLERGENS = ['dairy', 'egg', 'gluten', 'peanut', 'shellfish', 'soy', 'tree_nut']
 
 export const allergenName = (value) => value.replace('_', ' ')
-export const NEW_PROFILE = { diet: 'veg', allergens: [], city: 'Bengaluru', address_line: '' }
+export const NEW_PROFILE = { name: '', diet: 'veg', allergens: [], city: 'Bengaluru', address_line: '' }
+
+export function NameField({ value, onChange }) {
+  return (
+    <label className="field">
+      <span>
+        Your name <small>(optional)</small>
+      </span>
+      <input maxLength={60} autoComplete="name" value={value} onChange={(e) => onChange(e.target.value)} />
+    </label>
+  )
+}
 
 export default function ProfileFields({ value, onChange, withBudget = false }) {
   const set = (patch) => onChange({ ...value, ...patch })

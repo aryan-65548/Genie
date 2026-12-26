@@ -64,6 +64,7 @@ router = APIRouter()
 
 def _profile_out(profile: Profile) -> dict:
     return {
+        "name": profile.name,
         "city": profile.city,
         "address_line": profile.address_line,
         "diet": profile.diet,
@@ -74,10 +75,13 @@ def _profile_out(profile: Profile) -> dict:
     }
 
 
-def _create_user(db: Session, email: str, password_hash: str, data: ProfileInput, is_eval: bool = False) -> User:
+def _create_user(
+    db: Session, email: str, password_hash: str, data: ProfileInput, is_eval: bool = False, name: str = ""
+) -> User:
     user = User(id=new_user_id(), email=email, password_hash=password_hash, is_eval=is_eval)
     profile = Profile(
         user_id=user.id,
+        name=name,
         city=data.city.strip(),
         address_line=data.address_line,
         diet=data.diet,
@@ -113,7 +117,7 @@ def _signed_in(response: Response, user: User) -> dict:
 @router.post("/auth/signup", status_code=201)
 def signup(payload: SignupInput, request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
     signup_limiter.hit(client_ip(request))
-    user = _create_user(db, payload.email.lower(), hash_password(payload.password), payload)
+    user = _create_user(db, payload.email.lower(), hash_password(payload.password), payload, name=payload.name)
     try:
         db.commit()
     except IntegrityError as exc:

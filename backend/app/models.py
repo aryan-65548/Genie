@@ -21,6 +21,7 @@ class User(Base):
 class Profile(Base):
     __tablename__ = "profiles"
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    name: Mapped[str] = mapped_column(String(60), default="", server_default="")
     city: Mapped[str] = mapped_column(String(100), index=True)
     address_line: Mapped[str] = mapped_column(String(300), default="")
     diet: Mapped[str] = mapped_column(String(20))

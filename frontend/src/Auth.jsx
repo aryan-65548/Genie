@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from './api.js'
 import Plate from './Plate.jsx'
-import ProfileFields, { NEW_PROFILE } from './ProfileFields.jsx'
+import ProfileFields, { NameField, NEW_PROFILE } from './ProfileFields.jsx'
 
 export default function Auth({ onSignedIn, notice }) {
   const [mode, setMode] = useState('login')
@@ -36,6 +36,7 @@ export default function Auth({ onSignedIn, notice }) {
       <section className="auth-side">
         <form className="auth-form" onSubmit={submit}>
           <h1>{joining ? 'Create your account' : 'Welcome back'}</h1>
+          {joining && <NameField value={profile.name} onChange={(name) => setProfile({ ...profile, name })} />}
           <label className="field">
             Email
             <input
