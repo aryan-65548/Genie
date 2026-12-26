@@ -1,0 +1,17 @@
+# Render's free plan sleeps after 15 idle minutes. GitHub often starts scheduled jobs late, so this backs up an
+# uptime monitor and doesn't replace one. Delete this file when the demo is over.
+name: keep awake
+
+on:
+  schedule:
+    - cron: "3-59/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: curl --fail --silent --show-error --max-time 90 --retry 2 --retry-all-errors https://twiggy-genie-40ul.onrender.com/health
