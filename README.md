@@ -120,7 +120,7 @@ To run the tests on PostgreSQL, set `TEST_DATABASE_URL` to a disposable database
 
 ## Web app
 
-A React app in `frontend/`: sign in, streaming chat with visible tool calls, saved chats, a cart page where users can also add dishes themselves, online payment, and a live order graph. It needs a current Node.js LTS release. With the API running on port 8000:
+A React app in `frontend/`: browse restaurants by cuisine, price, rating, and delivery time; search dishes; read menus that hide what the user can't eat and say why; streaming chat with visible tool calls and a live cart; saved chats; online payment; and a live order graph. The food pictures are drawn in code (`src/Food.jsx`), because the dataset has no photos. It needs a current Node.js LTS release. With the API running on port 8000:
 
 ```bash
 cd frontend

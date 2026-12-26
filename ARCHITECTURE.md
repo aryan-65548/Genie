@@ -19,7 +19,7 @@ One process serves the web app, the API, and the MCP server.
 | Genie | `backend/app/agent/` | The conversation loop, stated limits, model providers |
 | Payments | `backend/app/payments.py` | Razorpay orders, verification, recovery, refunds |
 | HTTP protections | `backend/app/web.py` | Request ids, logs, size limit, security headers, asset caching |
-| Web app | `frontend/src/` | Chat, cart, orders, saved chats |
+| Web app | `frontend/src/` | Browsing, menus, search, chat, cart, orders, saved chats |
 
 ## Decisions
 
