@@ -4,17 +4,17 @@ Twiggy Genie is a natural-language food ordering project. Day 1 adds the FastAPI
 
 ## Backend setup
 
-Requires Python 3.9 or newer.
+Requires Python 3.11 or newer (the official MCP SDK v2 requirement).
 
 ```bash
 cd backend
-python3 -m venv .venv
+python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 cp ../.env.example .env
 ```
 
-Set a private `JWT_SECRET` in `.env` before using real accounts. The default SQLite database is `backend/twiggy_genie.db` when commands run from this directory. For deployment, set `DATABASE_URL` to PostgreSQL.
+Settings are read from `.env` in the repository root and in `backend/`; if both set a value, `backend/.env` wins. Set a private `JWT_SECRET` in `.env` before using real accounts. The default SQLite database is `backend/twiggy_genie.db` when commands run from this directory. For deployment, set `DATABASE_URL` to PostgreSQL.
 
 ## Add and seed the dataset
 
@@ -26,7 +26,7 @@ alembic upgrade head
 python -m scripts.seed
 ```
 
-`DATA_DIR` can point to a different dataset directory. Seeding merges records by their source IDs and does not delete existing orders.
+`DATA_DIR` can point to a different dataset directory. Run the migration first: seeding does not create tables. Seeding merges records by their source IDs and does not delete existing orders.
 
 ## Run the API
 
@@ -35,13 +35,14 @@ cd backend
 python -m uvicorn app.main:app --reload
 ```
 
-The liveness endpoint is `GET /health`; interactive API docs are at `/docs`.
+`GET /health` says the process is up and `GET /ready` says it can reach the database; interactive API docs are at `/docs`.
 
 Install dev tools with `python -m pip install -r requirements-dev.txt`. Run the Day 1 checks from `backend/` with `python -m pytest -q`, `python -m ruff check app scripts tests`, and `python -m ruff format --check app scripts tests`. GitHub Actions runs all three on pushes and pull requests.
 
 ## Day 1 API
 
-- `POST /auth/signup`, `POST /auth/login`, `POST /auth/refresh`
+- `POST /auth/signup`, `POST /auth/login` — return a web token and the profile
+- `POST /auth/refresh`, `POST /auth/logout`
 - `GET/PUT /api/profile`
 - `POST /api/eval/token` — creates a fresh eval user and returns an MCP-audience bearer token
 - `GET /api/restaurants` — query filters: `q`, `cuisine`, `veg`, `max_price`, `min_rating`, `max_eta`
@@ -50,13 +51,103 @@ Install dev tools with `python -m pip install -r requirements-dev.txt`. Run the 
 - `POST /api/orders/preview` with `{}` or `{ "large_order_ack": "..." }`
 - `POST /api/orders` with `{ "confirmation_id": "..." }`
 - `GET /api/orders`, `GET /api/orders/{order_id}`, `POST /api/orders/{order_id}/cancel`
+- `GET /api/payments/config`, `POST /api/payments` with `{ "confirmation_id": "..." }`, `POST /api/payments/{payment_id}/verify`, `POST /api/payments/recover`
+- `GET /api/chats`, `GET/DELETE /api/chats/{chat_id}`
 
 Authenticated REST routes expect `Authorization: Bearer <web-token>`. Web access tokens expire after 15 minutes; signup/login set an HTTP-only refresh cookie scoped to `/auth`, and `POST /auth/refresh` rotates it. The eval endpoint returns a 7-day MCP token for the Day 2 server.
 
 Order placement needs an unexpired confirmation from preview. Confirmations are random, stored as hashes, scoped to the user, tied to cart version and total, and consumed once. Orders over ₹2,000 need a second preview request with the signed `large_order_ack` returned by the first response. Diet, allergens, restaurant availability, and quantities are checked in server-side domain code when adding and again when previewing and placing.
 
-The order simulator advances from stored timestamps when an order is read. It does not need a worker. Set `SIM_SPEED` above 1 to shorten the timeline. `ENFORCE_OPEN_HOURS` defaults to false; `is_open=false` always blocks orders. ETA uses dataset coordinates and a 1.3 road-distance factor at 20 km/h; if a profile has no coordinates, it uses a 20-minute travel estimate. Eval profiles default to their city's restaurant-coordinate centroid.
+Allergens are stored as the dataset's tags: `dairy`, `egg`, `gluten`, `peanut`, `shellfish`, `soy`, and `tree_nut`. Common names are converted (`peanuts` to `peanut`, `milk` to `dairy`, `nuts` to both nut tags). Any other allergen is rejected with a 422 error, because no dish is tagged for it and the API could not protect the user. Carts and previews warn when the restaurant is outside the profile's city.
+
+The order simulator advances from stored timestamps when an order is read. It does not need a worker. Set `SIM_SPEED` above 1 to shorten the timeline. `ENFORCE_OPEN_HOURS` defaults to false; `is_open=false` always blocks orders. ETA uses dataset coordinates and a 1.3 road-distance factor at 20 km/h; if a profile has no coordinates, or its city or address changes without new ones, it uses the city's restaurant-coordinate centroid. `max_eta` applies to each returned dish. A search for `q` matches dish, restaurant, and cuisine names.
+
+## Day 2 MCP server
+
+The official MCP Python SDK serves Streamable HTTP at `/mcp`. Every request needs the `Bearer` token returned by `POST /api/eval/token` or a token with the MCP audience. The server checks the token signature, expiry, user, and token version, then scopes each tool call to that user. On Render the server accepts its assigned hostname automatically; elsewhere, or with a custom domain, set `PUBLIC_HOSTNAME` to the API's public host. Set `FRONTEND_ORIGIN` to the browser app origin when deploying.
+
+Available tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`. Restaurant and menu results omit free text descriptions; tool args and results use typed schemas. Cart additions and checkout recheck the user's diet, allergen profile, restaurant availability, and saved cart limits. Those limits are cleared once the order is placed. `place_order` accepts only a valid, unexpired confirmation returned by `preview_order`.
+
+For a quick local token, start the API, then run:
+
+```bash
+curl -X POST http://localhost:8000/api/eval/token \
+  -H 'Content-Type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
+
+Send the returned token as `Authorization: Bearer <token>` to `http://localhost:8000/mcp` from MCP Inspector or another Streamable HTTP MCP client. The token creates an isolated eval user and expires after seven days.
+
+Run backend checks from `backend/` with `python -m pytest -q`, `python -m ruff check app scripts tests`, and `python -m ruff format --check app scripts tests`.
+
+To run the tests on PostgreSQL, set `TEST_DATABASE_URL` to a disposable database; the tests drop its tables. CI runs them on SQLite and PostgreSQL, then migrates and seeds an empty PostgreSQL database.
+
+## Web app
+
+A React app in `frontend/`: sign in, streaming chat with visible tool calls, saved chats, a cart page where users can also add dishes themselves, online payment, and a live order graph. It needs a current Node.js LTS release. With the API running on port 8000:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open http://localhost:5173. Vite forwards `/api` and `/auth` to the API. `npm run lint` checks the code. After `npm run build`, the API serves the app itself at `/`.
+
+## Online payment
+
+The cart page takes payment through [Razorpay](https://razorpay.com/) in test mode, or on delivery. Create test keys in the Razorpay dashboard and set `RAZORPAY_KEY_ID` (starts with `rzp_test_`) and `RAZORPAY_KEY_SECRET`. Live keys are ignored on purpose: no food is really delivered. Without keys, only pay on delivery is offered.
+
+- The server sets the amount from a confirmed cart and copies that cart, so a later change can't alter what was paid for.
+- An order is created only after the server checks Razorpay's signature and asks Razorpay whether the full amount was captured. Reporting the same payment again returns the same order.
+- If the browser closes after paying, the order is created the next time the user opens the app (within 24 hours).
+- Cancelling a paid order refunds it. A refund that fails is saved and tried again when the user next opens the app.
+
+Saying yes in the chat places a pay-on-delivery order, as do MCP clients using `place_order`.
+
+## Deployment
+
+The `Dockerfile` builds the web app and serves it with the API from one address. On start it migrates the database, loads the dataset, and runs as a non-root user. It installs the exact versions in `backend/requirements.lock`; after changing dependencies in `pyproject.toml`, regenerate it:
+
+```bash
+cd backend
+uv pip compile pyproject.toml --universal --python-version 3.11 --generate-hashes -o requirements.lock
+```
+
+`render.yaml` runs that image on Render's free plan. It needs `DATABASE_URL` for a PostgreSQL database.
+
+Run one process and one instance. Rate limits and the rule that Genie answers one message at a time per user are kept in memory; more instances would need a shared store such as Redis.
+
+Every response has an `X-Request-ID`. The API writes one JSON log line per request with that id, the path, status, and time, and never bodies, query strings, tokens, or email addresses. Request bodies over 256 KB are refused.
+
+
+The API refuses to start with a public or short `JWT_SECRET` when it uses a non-SQLite database or `COOKIE_SECURE=true`. Login allows 10 attempts per address and email, and 50 per email, every five minutes. Rate limits are kept in memory, so they apply per process. Set `CLIENT_IP_HEADER` only to a header your proxy always overwrites; `render.yaml` uses `cf-connecting-ip`.
+
+## Genie chat agent
+
+Create a key in the [Groq console](https://console.groq.com/keys) and set `GROQ_API_KEY` in `backend/.env`. Then run `alembic upgrade head`, seed the dataset, and chat in a terminal:
+
+```bash
+cd backend
+python -m scripts.chat --diet veg --allergens peanut --city Bengaluru
+```
+
+The API is `POST /api/chat` with `{ "message": "..." }` and a web token. It streams server-sent events: `text`, `text_reset` (discard the text so far), `tool_start`, `tool_end`, `cart`, `approval`, `order`, `error`, and `done`. A message continues the latest chat unless it names a `conversation_id` or sets `"new_chat": true`; the `X-Conversation-Id` response header says which chat it went to. Each chat keeps its own stated limits and its own pending approval.
+
+Guardrails, all enforced in code:
+
+- The model has no `place_order` tool. The app places an order only when the user's next message after the app's own preview is a plain yes, and the cart, total, address, diet, and allergens are unchanged. Orders above ₹2,000 need a second yes. Cancelling an order also needs a yes.
+- Confirmation ids, large-order codes, login tokens, and the delivery address are not included in what the app sends to the model.
+- Allergens, first-person diet statements, and total limits in the user's own words ("no peanuts", "I'm vegetarian", "under 300") are read by code and enforced for the rest of the chat, even if the model ignores them. Allergen and diet limits only get stricter until a new chat starts.
+- Restaurant descriptions never reach the model, names are cleaned, and links and HTML are removed from its replies. Clients should still render replies as plain text.
+- Messages, model calls, tool calls, and requests per user are capped.
+
+These rules protect Genie's own chat. An outside MCP client decides for itself when to call `place_order`; the server can check the confirmation id but cannot prove that a person agreed.
+
+Groq's free tier allows about 10 requests and 8,000 tokens a minute, and 100 requests a day, for each model. `GROQ_MODELS` lists models in the order to try them.
+
+Set `GEMINI_API_KEY` to add Gemini as a backup. It is used only when no Groq model can answer, and works without a Groq key too. `GEMINI_MODELS` lists its models. If Google refuses the key or project, Genie logs it, skips Gemini for ten minutes, and carries on with Groq.
 
 ## Scope
 
-The MCP endpoint and natural-language agent are Day 2 and Day 3 work. The source dataset is checked in under `backend/data/`, including the 40 sample intents for the eval work on Day 4.
+Day 1 delivered the commerce foundation and Day 2 added the authenticated MCP server and tools. Day 3 added the Genie agent and its chat API; the web app in `frontend/` followed. The source dataset is checked in under `backend/data/`, including 40 sample intents for the eval work planned for Day 4.
