@@ -20,7 +20,33 @@ One process serves the web app, the API, and the MCP server.
 | HTTP protections | `backend/app/web.py` | Request ids, logs, size limit, security headers, asset caching |
 | Web app | `frontend/src/` | Browsing, menus, search, chat, cart, orders, saved chats |
 
-## Decisions
+## Data model
+
+```mermaid
+erDiagram
+    users ||--|| profiles : has
+    users ||--o| carts : has
+    users ||--o{ orders : places
+    users ||--o{ confirmations : "is given"
+    users ||--o{ conversations : has
+    users ||--o{ oauth_grants : approves
+    oauth_clients ||--o{ oauth_grants : receives
+    conversations ||--o{ chat_turns : contains
+    restaurants ||--o{ dishes : serves
+    restaurants ||--o{ orders : receives
+    carts ||--o{ cart_items : holds
+    dishes ||--o{ cart_items : "is in"
+    orders ||--o{ order_items : contains
+```
+
+- **`profiles`** holds the city, address, diet, allergens, and default budget that every search and order is checked against.
+- **`carts`** has one row per user, tied to one restaurant. Its version goes up with each change, which cancels older confirmations.
+- **`confirmations`** stores a hash of the id, the cart version, the total, an expiry time, and when it was used.
+- **`orders` and `order_items`** copy the address, dish names, and prices, so later menu changes don't alter past orders. The time of each step is saved with the order.
+- **`conversations`** keeps the limits stated in a chat and the question waiting for a yes.
+- A `payments` table also exists for the unused online payment code.
+
+## Decisions and trade-offs
 
 - **The model can't place orders.** It has no such tool. The app places an order only after its own preview and a plain "yes", and only if nothing changed in between.
 - **A confirmation is single use** and tied to one cart version and total. Changing the cart makes it invalid.

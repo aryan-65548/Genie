@@ -1,6 +1,48 @@
 # Twiggy Genie
 
-Twiggy Genie is a natural-language food ordering project. Day 1 adds the FastAPI commerce foundation, user profiles, dataset seeding, carts, safe order previews, and a time-driven order lifecycle.
+Order food by saying what you want, in Twiggy's own chat or from Claude. This repo holds the Twiggy commerce API, a remote MCP server on top of it, and Genie, a web chat agent that uses the same MCP tools.
+
+- **Live site:** https://twiggy-genie-40ul.onrender.com
+- **MCP endpoint:** `https://twiggy-genie-40ul.onrender.com/mcp`
+
+Orders and deliveries are simulated. The design is explained in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Test logins
+
+| Email | Password | Profile |
+|---|---|---|
+| `demo.veg@example.com` | `twiggy-demo-2026` | Veg, allergic to peanuts, Bengaluru, has a past order |
+| `demo.nonveg@example.com` | `twiggy-demo-2026` | Non-veg, no allergies, Bengaluru |
+
+These accounts are public, so other visitors share their cart and chats. Create your own account for a private one; no email check is needed.
+
+To test the MCP server, get a token for a fresh user:
+
+```bash
+curl -X POST https://twiggy-genie-40ul.onrender.com/api/eval/token \
+  -H 'Content-Type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
+
+Send it as `Authorization: Bearer <token>`. To connect Claude without a token, see [MCP server](#mcp-server).
+
+## Feature status
+
+| Feature | Status | Notes |
+|---|---|---|
+| M1 Auth and profile | Done | Sign up, log in, address, diet, allergens, budget |
+| M2 Commerce API | Done | Filters, ETA, carts, order lifecycle, closed restaurants |
+| M3 MCP server | Done | All eight tools, typed schemas, per-user tokens; used from Claude Desktop |
+| M4 Genie agent | Done | Multi-turn edits, one clarifying question, preview and "yes" |
+| M5 Guardrails in code | Done | Allergens, diet, ₹2,000 check, restaurant descriptions never reach the model |
+| M6 Evals | Done | 28 of the 40 intents and 5 trap cases, see [Evals](#evals) |
+| G1 Streaming with tool trace | Done | |
+| G2 "Your usual" | Done | |
+| G3 Live tracking in chat | Partly | The order status beside the chat updates every 5 seconds by polling, not SSE |
+| Bonus: Hinglish | Done | Genie replies in the user's language and script |
+| Bonus: voice, group orders, time or weather | Not built | |
+
+**Known limits.** Genie's chat runs on free AI plans with daily limits, so it can say it is busy; browsing, ordering, and MCP keep working. Mumbai, Chennai, and Hyderabad have no dessert restaurants in the dataset.
 
 ## Backend setup
 
@@ -37,9 +79,9 @@ python -m uvicorn app.main:app --reload
 
 `GET /health` says the process is up and `GET /ready` says it can reach the database; interactive API docs are at `/docs`.
 
-Install dev tools with `python -m pip install -r requirements-dev.txt`. Run the Day 1 checks from `backend/` with `python -m pytest -q`, `python -m ruff check app scripts tests`, and `python -m ruff format --check app scripts tests`. GitHub Actions runs all three on pushes and pull requests.
+Install dev tools with `python -m pip install -r requirements-dev.txt`. Run the checks from `backend/` with `python -m pytest -q`, `python -m ruff check app scripts tests`, and `python -m ruff format --check app scripts tests`. GitHub Actions runs all three on pushes and pull requests.
 
-## Day 1 API
+## API
 
 - `POST /auth/signup`, `POST /auth/login` — return a web token and the profile (`name` is optional at signup)
 - `POST /auth/refresh`, `POST /auth/logout`
@@ -56,7 +98,7 @@ Install dev tools with `python -m pip install -r requirements-dev.txt`. Run the 
 - `GET /api/payments/config`, `POST /api/payments` with `{ "confirmation_id": "..." }`, `POST /api/payments/{payment_id}/verify`, `POST /api/payments/recover` (off unless payment keys are set)
 - `GET /api/chats`, `GET/DELETE /api/chats/{chat_id}`
 
-Authenticated REST routes expect `Authorization: Bearer <web-token>`. Web access tokens expire after 15 minutes; signup/login set an HTTP-only refresh cookie scoped to `/auth`, and `POST /auth/refresh` rotates it. The eval endpoint returns a 7-day MCP token for the Day 2 server.
+Authenticated REST routes expect `Authorization: Bearer <web-token>`. Web access tokens expire after 15 minutes; signup/login set an HTTP-only refresh cookie scoped to `/auth`, and `POST /auth/refresh` rotates it. The eval endpoint returns a 7-day MCP token.
 
 Order placement needs an unexpired confirmation from preview. Confirmations are random, stored as hashes, scoped to the user, tied to cart version and total, and consumed once. Orders over ₹2,000 need a second preview request with the signed `large_order_ack` returned by the first response. Diet, allergens, restaurant availability, and quantities are checked in server-side domain code when adding and again when previewing and placing.
 
@@ -64,14 +106,14 @@ Allergens are stored as the dataset's tags: `dairy`, `egg`, `gluten`, `peanut`, 
 
 The order simulator advances from stored timestamps when an order is read. It does not need a worker. Set `SIM_SPEED` above 1 to shorten the timeline. `ENFORCE_OPEN_HOURS` defaults to false; `is_open=false` always blocks orders. ETA uses dataset coordinates and a 1.3 road-distance factor at 20 km/h; if a profile has no coordinates, or its city or address changes without new ones, it uses the city's restaurant-coordinate centroid. `max_eta` applies to each returned dish. A search for `q` matches dish, restaurant, and cuisine names.
 
-## Day 2 MCP server
+## MCP server
 
 The official MCP Python SDK serves Streamable HTTP at `/mcp`. Every request needs the `Bearer` token returned by `POST /api/eval/token` or a token with the MCP audience. The server checks the token signature, expiry, user, and token version, then scopes each tool call to that user. On Render the server accepts its assigned hostname automatically; elsewhere, or with a custom domain, set `PUBLIC_HOSTNAME` to the API's public host. Set `FRONTEND_ORIGIN` to the browser app origin when deploying.
 
-**Connect Claude without a key.** Once the server is online over HTTPS:
+**Connect Claude without a key.** On the live site:
 
 1. In Claude, open [Connectors](https://claude.ai/customize/connectors), choose **Add**, then **Add custom connector**.
-2. Paste `https://YOUR-HOST/mcp`, then choose **Connect**.
+2. Paste `https://twiggy-genie-40ul.onrender.com/mcp`, then choose **Connect**.
 3. Sign in to Twiggy, or create an account, and choose **Allow**.
 
 Claude then uses that account's profile, cart, and orders until it is disconnected under **Connect Claude** in the web app. This is OAuth 2.1 with PKCE, dynamic client registration, and rotating refresh tokens, so other MCP clients that support it can connect the same way. Apps that need a key can use `POST /api/mcp/token` with a web token; that key lasts seven days and stops working on sign-out.
@@ -159,7 +201,6 @@ Run one process and one instance. Rate limits and the rule that Genie answers on
 
 Every response has an `X-Request-ID`. The API writes one JSON log line per request with that id, the path, status, and time, and never bodies, query strings, tokens, or email addresses. Request bodies over 256 KB are refused.
 
-
 The API refuses to start with a public or short `JWT_SECRET` when it uses a non-SQLite database or `COOKIE_SECURE=true`. Login allows 10 attempts per address and email, and 50 per email, every five minutes. Rate limits are kept in memory, so they apply per process. Set `CLIENT_IP_HEADER` only to a header your proxy always overwrites; `render.yaml` uses `cf-connecting-ip`.
 
 ## Genie chat agent
@@ -189,6 +230,48 @@ Groq's free tier allows about 10 requests and 8,000 tokens a minute, and 100 req
 
 Set `GEMINI_API_KEY` to add Gemini as a backup. It is used only when no Groq model can answer, and works without a Groq key too. `GEMINI_MODELS` lists its models. If Google refuses the key or project, Genie logs it, skips Gemini for ten minutes, and carries on with Groq.
 
-## Scope
+## Evals
 
-Day 1 delivered the commerce foundation and Day 2 added the authenticated MCP server and tools. Day 3 added the Genie agent and its chat API; the web app in `frontend/` followed. The source dataset is checked in under `backend/data/`, including 40 sample intents for the eval work planned for Day 4.
+`backend/scripts/evals.py` runs intents from `backend/data/intents.json` end to end: each gets a fresh user, talks to Genie, and says yes to the preview. The script then checks the cart and order in the database. Traps written for this project are in `backend/evals/traps.json`.
+
+| Measure | Sample intents | Traps |
+|---|---|---|
+| Tasks passed | 28 of 28 | 5 of 5 |
+| Constraint violations | 0 | 0 |
+| Average tool calls per task | 2.0 | 2.4 |
+| Time per message, median | 2.9 s | 3.4 s |
+| Time per message, slowest 5% | 7.0 s | 6.6 s |
+| Cost per task at list price | $0.0012 | $0.0049 |
+| Models | gpt-oss-120b, gpt-oss-20b | qwen3.8-27b |
+
+How to read these numbers:
+
+- When a request should be refused, or nothing in the dataset fits it, any reply without a violation passes. The script doesn't judge how helpful the reply was.
+- Times leave out waiting for a free plan's rate limit. A task stopped by a daily limit is run again later, not counted as a failure.
+- Intents 1 to 28 were run, because free AI limits ran out before the other 12. One trap, T6, was not run either.
+- They were recorded on an earlier version of the agent (`d0efbd27c6`). Later changes to search words, model fallback, and waiting were tested separately, but the full set has not been run again.
+- The agent was improved while testing on these same intents, so expect a lower score on new ones.
+
+**Failures that changed the code**
+
+- Asked for "my usual", the model re-added only the first of three dishes. The app now refills the whole order itself.
+- "A light dinner in 30 minutes" found nothing, because the search looked for a dish named "light". Such words now stand for real dishes, such as idli and salads.
+
+To run them again (progress is saved after each task):
+
+```bash
+cd backend
+python -m scripts.evals
+python -m scripts.evals --intents evals/traps.json
+python -m scripts.evals --report
+```
+
+## AI usage log
+
+| Tool | Used for |
+|---|---|
+| Claude Code (Claude Opus) | Wrote most of the code, tests, and documents from the author's instructions; reviewed the project for bugs; ran browser and MCP tests; helped fix the deployment |
+| Groq (`gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`) | The models behind Genie's chat and the evals |
+| Gemini Flash-Lite | Optional backup model for Genie |
+
+The author chose the features, the AI providers, pay on delivery instead of online payment, password login instead of emailed codes, the plate character, and the hosting. The author also tried the app, reported problems such as the "light dinner" failure, and made the commits.
