@@ -24,8 +24,8 @@ class Settings(BaseSettings):
     # Header a trusted proxy uses for the real client address. Leave empty when there is no proxy.
     client_ip_header: str = ""
     groq_api_key: str = ""
-    # Tried in order. Groq limits each model separately, so a second one helps on the free tier.
-    groq_models: str = "openai/gpt-oss-120b,openai/gpt-oss-20b"
+    # Tried in order. Groq limits each model separately, so each extra one helps on the free tier.
+    groq_models: str = "openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b"
     # Optional backup, used when no Groq model can answer.
     gemini_api_key: str = ""
     gemini_models: str = "gemini-3.5-flash-lite,gemini-3.1-flash-lite"
