@@ -341,7 +341,9 @@ p.cancel { color: var(--muted); }
 
 dialog { width: min(34rem, calc(100vw - 2rem)); border: 0; border-radius: 18px; padding: 1.6rem; color: inherit; background: var(--page); }
 dialog::backdrop { background: #0a2414b3; }
-dialog form { display: grid; gap: 1.1rem; }
+dialog form, .connect { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
+.connect ol { list-style: decimal; padding-left: 1.3rem; display: grid; gap: 0.4rem; }
+.connect pre { max-height: 12rem; overflow: auto; padding: 0.9rem; border-radius: 12px; background: var(--paper); border: 1.5px solid var(--line); font-size: 0.85rem; }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .card .food svg, .cuisines .food svg { transition: transform 0.25s ease-out; }

@@ -44,6 +44,7 @@ Install dev tools with `python -m pip install -r requirements-dev.txt`. Run the 
 - `POST /auth/signup`, `POST /auth/login` — return a web token and the profile (`name` is optional at signup)
 - `POST /auth/refresh`, `POST /auth/logout`
 - `GET/PUT /api/profile`
+- `POST /api/mcp/token` — returns a 7-day MCP token for the signed-in user
 - `POST /api/eval/token` — creates a fresh eval user and returns an MCP-audience bearer token
 - `GET /api/restaurants` — query filters: `q`, `cuisine`, `veg`, `max_price`, `min_rating`, `max_eta`
 - `GET /api/restaurants/{restaurant_id}/menu`
@@ -76,7 +77,7 @@ curl -X POST http://localhost:8000/api/eval/token \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-The token belongs to a new, isolated test user and expires after seven days. Any Streamable HTTP client can use it. Replace `YOUR_TOKEN` below, and `http://localhost:8000` once deployed.
+The token belongs to a new, isolated test user and expires after seven days. To use a real account instead, choose **Connect Claude** in the web app's account menu, or call `POST /api/mcp/token` with a web token; the assistant then shares that account's profile, cart, and orders. Signing out revokes it. Any Streamable HTTP client can use it. Replace `YOUR_TOKEN` below, and `http://localhost:8000` once deployed.
 
 **MCP Inspector**
 

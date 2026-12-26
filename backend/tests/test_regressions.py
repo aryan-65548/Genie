@@ -394,3 +394,23 @@ def test_an_order_can_be_cancelled_only_until_it_is_being_prepared(
     else:
         assert _error(result)["code"] == "CANCEL_NOT_ALLOWED"
         assert mcp_call(token, "track_order")["structuredContent"]["status"] == status
+
+
+def test_an_assistant_connected_to_a_real_account_follows_its_profile(client: TestClient, mcp_call) -> None:
+    web = _auth(signup(client))
+    key = client.post("/api/mcp/token", headers=web).json()["token"]
+    assert client.post("/api/mcp/token", headers=_auth(key)).status_code == 401  # A key can't renew itself.
+    assert client.get("/api/profile", headers=_auth(key)).status_code == 401
+
+    def found() -> list:
+        return mcp_call(key, "search_restaurants")["structuredContent"]["restaurants"]
+
+    assert {row["city"] for row in found()} == {"Bengaluru"}
+    mcp_call(key, "add_to_cart", dish_id="D0001", qty=1)
+    assert client.get("/api/cart", headers=web).json()["items"][0]["dish_id"] == "D0001"
+
+    client.put("/api/profile", headers=web, json={"city": "Mumbai"})
+    assert found() == []  # The test restaurants are all in Bengaluru.
+
+    client.post("/auth/logout", headers=web)
+    assert client.post("/mcp", headers=_auth(key), json={}).status_code == 401

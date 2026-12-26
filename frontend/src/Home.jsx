@@ -8,6 +8,7 @@ import History from './History.jsx'
 import Messages from './Messages.jsx'
 import { OrderPage, OrdersPage } from './Orders.jsx'
 import ProfileFields, { NameField } from './ProfileFields.jsx'
+import Connect from './Connect.jsx'
 import Question from './Question.jsx'
 import Restaurant from './Restaurant.jsx'
 import { usePolling } from './usePolling.js'
@@ -121,6 +122,7 @@ export default function Home({ profile, onProfile, onSignOut }) {
   const [happy, setHappy] = useState(false)
   const [draft, setDraft] = useState('')
   const [editing, setEditing] = useState(false)
+  const [connecting, setConnecting] = useState(false)
   const input = useRef(null)
   const nextId = useRef(0)
 
@@ -314,6 +316,7 @@ export default function Home({ profile, onProfile, onSignOut }) {
         count={count}
         onSearch={(text) => go(text ? `search/${encodeURIComponent(text)}` : '')}
         onEditProfile={() => setEditing(true)}
+        onConnect={() => setConnecting(true)}
         onSignOut={signOut}
       />
       {route.page === 'chat' ? (
@@ -431,6 +434,7 @@ export default function Home({ profile, onProfile, onSignOut }) {
         )}
       </div>
       {question && <Question {...question} />}
+      {connecting && <Connect onClose={() => setConnecting(false)} />}
       {editing && (
         <ProfileDialog
           profile={profile}

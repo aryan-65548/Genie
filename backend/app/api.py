@@ -188,6 +188,12 @@ def update_profile(
     return _profile_out(user.profile)
 
 
+@router.post("/api/mcp/token")
+def mcp_token(user: User = Depends(get_current_user)) -> dict:
+    """A key that lets an assistant such as Claude act as this user. Signing out revokes it."""
+    return {"token": create_token(user, "mcp"), "expires_in": get_settings().jwt_ttl_seconds}
+
+
 @router.post("/api/eval/token")
 def eval_token(payload: ProfileInput, request: Request, db: Session = Depends(get_db)) -> dict:
     eval_token_limiter.hit(client_ip(request))

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import Plate from './Plate.jsx'
 
-export function Header({ page, query, profile, count, onSearch, onEditProfile, onSignOut }) {
+export function Header({ page, query, profile, count, onSearch, onEditProfile, onConnect, onSignOut }) {
   const [text, setText] = useState(query)
   const menu = useRef(null)
   useEffect(() => setText(query), [query])
@@ -82,6 +82,7 @@ export function Header({ page, query, profile, count, onSearch, onEditProfile, o
           <a href="#/history" onClick={pick()}>
             Past chats
           </a>
+          <button onClick={pick(onConnect)}>Connect Claude</button>
           <button onClick={pick(onSignOut)}>Sign out</button>
         </div>
       </details>
