@@ -164,3 +164,11 @@ def test_eval_token_endpoint_limits_requests_by_ip(client: TestClient, monkeypat
     limited = client.post("/api/eval/token", json=payload)
     assert limited.status_code == 429
     assert limited.headers["retry-after"] == "60"
+
+
+def test_browsing_shows_the_lowest_price_and_the_same_eta_as_the_menu(client: TestClient) -> None:
+    headers = {"Authorization": "Bearer " + signup(client)}
+    card = next(row for row in client.get("/api/restaurants", headers=headers).json() if row["id"] == "R001")
+    assert card["price_from"] == 200
+    menu = client.get("/api/restaurants/R001/menu", headers=headers).json()
+    assert menu["restaurant"]["eta_minutes"] == card["eta_minutes"]

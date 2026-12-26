@@ -161,6 +161,8 @@ def menu_for_user(
     if not restaurant:
         raise HTTPException(404, detail="Restaurant not found")
     dishes = db.scalars(select(Dish).where(Dish.restaurant_id == restaurant_id).order_by(Dish.name)).all()
+    allowed = [dish for dish in dishes if dish_block_reason(dish, user.profile, exclude_allergens) is None]
+    quickest = sorted(allowed, key=lambda dish: dish.prep_minutes)[:1]
     return {
         "restaurant": {
             "id": restaurant.id,
@@ -169,6 +171,7 @@ def menu_for_user(
             "cuisine": restaurant.cuisine,
             "rating": restaurant.rating,
             "is_open": restaurant_is_accepting(restaurant),
+            "eta_minutes": eta_minutes(restaurant, quickest, user.profile),
         },
         "warnings": allergen_warnings(user.profile, exclude_allergens),
         "dishes": [
@@ -272,6 +275,7 @@ def search_restaurant_cards(
                 "rating": restaurant.rating,
                 "is_open": restaurant_is_accepting(restaurant),
                 "eta_minutes": eta,
+                "price_from": min(dish.price for dish in eligible),
                 "matching_dishes": [
                     {
                         "id": dish.id,
